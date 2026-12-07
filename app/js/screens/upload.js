@@ -14,7 +14,8 @@ function fileCard(f) {
   else if (f.status === 'error') { line = `<span class="small t-red">${esc(f.error)}</span>`; ic = icon('alert', 22, 'var(--red)'); }
   else {
     const bad = f.fix ? `<span class="small t-amber">${f.count} records · ${f.fix} to fix</span>` : `<span class="small t-green">${f.count} records · all valid</span>`;
-    line = bad; ic = f.fix ? icon('alert', 22, 'var(--amber)') : icon('checkCircle', 22, 'var(--green)');
+    line = bad + (f.short ? `<span class="small t-red">Paper లో S.No ${f.short} వరకు ఉంది, చదివినవి ${f.count}. 📄 నొక్కి Copy text పంపండి.</span>` : '');
+    ic = f.short ? icon('alert', 22, 'var(--red)') : f.fix ? icon('alert', 22, 'var(--amber)') : icon('checkCircle', 22, 'var(--green)');
   }
   return `<div class="card file"><span class="kind ${KIND_STYLE[f.kind]}">${f.kind}</span><div class="grow"><b class="clip">${esc(f.name)}</b>${line}</div>${ic}
     ${f.text ? `<button class="icon-btn sm light" data-text="${f.id}" aria-label="See the text read from this file">${icon('file', 18)}</button>` : ''}
@@ -59,6 +60,7 @@ const screen = {
       f.text = String(text || '').slice(0, 30000);
       const recs = window.BBParser.parseText(text, { district: window.BBParser.findDistrict(f.name.replace(/[_.\-]+/g, ' ')) }).map(r => ({ ...r, fileId: f.id }));
       d.records.push(...recs); revalidate(id);
+      const want = window.BBParser.expectedCount(text); f.short = want > recs.length ? want : 0;
       f.status = 'done'; f.count = recs.length; f.fix = d.records.filter(r => r.fileId === f.id && r.status !== 'valid').length;
       if (!recs.length) { f.status = 'error'; f.error = 'No staff lines found in this file'; }
     };
@@ -79,7 +81,11 @@ const screen = {
       sheet(`<h2 class="h-md">Text read from file</h2><p class="muted small clip">${esc(f.name)}</p>
         <div class="readtext">${esc(f.text)}</div>
         <p class="tip">ఈ text నుంచే records తయారవుతాయి. ఇక్కడ పేర్లు తప్పుగా ఉంటే photo మళ్లీ స్పష్టంగా తీయండి.</p>
-        <div class="btn-row"><button class="btn primary grow" data-close>Close</button></div>`);
+        <div class="btn-row"><button class="btn outline grow" data-copy>Copy text</button><button class="btn primary grow" data-close>Close</button></div>`, el => {
+        el.querySelector('[data-copy]').onclick = async () => {
+          try { await navigator.clipboard.writeText(f.text); toast('Copied — WhatsApp లో paste చేసి పంపవచ్చు'); } catch { toast('Copy కాలేదు', 'error'); }
+        };
+      });
     });
     root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
       d.files = d.files.filter(f => f.id !== b.dataset.del); d.records = d.records.filter(r => r.fileId !== b.dataset.del);

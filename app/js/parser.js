@@ -349,6 +349,18 @@ var BBParser = (function () {
   var PHONE_CELL = /^(?:(?:D\.?\s?O\.?|Do|D\s?\/\s?Duty|O\.?D\.?)\s+)?(?:\+?91[-\s]?)?([6-9]\d{9})(?:\s+(?:D\.?\s?O\.?|Do))?\.?$/i;
   var SNO_CELL = /^\d{1,3}\s?[.):]?$/;
   var HEAD_CELL = /^(?:s\.?\s?no\.?|sl\.?\s?no\.?|\.|rank|rank\s*&|rank\s*&\s*gen\.?\s*no\.?|gen\.?\s*no\.?|name(?:\s+of)?|name\s+of\s+police|police\s+personnel|personnel|nature\s+of|duty|nature\s+of\s+duty|do\s*\/\s*att\w*|att\w*|chment|contact(?:\s+no\.?)?|mobile(?:\s+no\.?)?|cell(?:\s+no\.?)?|phone(?:\s+no\.?)?|remarks?)$/i;
+  // every word is a duty word ("Air force rally", "Hyd Cm House", "SI Assistant/", "Dail 100", "Duty")
+  var DUTY_WORDS = ('sho si asi cl sw gd writer station crime computer cctns sentry night day court regular sessions general duty duties reception receptionist ' +
+    'air force airforce rally dial dail 100 112 assistant asst driver gunman pso beat patrol process summons warrant warrants malkhana guard escort hyd hyderabad cm ' +
+    'house camp bandobust blue colts colt mahila spl special party leave od do d/duty attachment attached deputation ward office in-charge incharge i/c mobile court-duty petrolling patrolling').split(' ');
+  function isDutyText(t) {
+    var w = String(t).toLowerCase().replace(/[.,:;()\/]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    return w.length > 0 && w.every(function (x) { return DUTY_WORDS.indexOf(x) >= 0; });
+  }
+  function splitNames(t) {
+    var parts = t.split(/\s+(?=[A-Z]{1,3}\s?\.\s?[A-Z][A-Za-z])/);
+    return parts.length > 1 && parts.every(function (x) { return nameScore(x) >= 2; }) ? parts : [t];
+  }
   function tableInfo(lines) {
     var all = lines.map(clean).filter(Boolean), txt = all.join('\n');
     var tb = { duty: /nature\s+of\s*\n?\s*duty|\bDO\s*\/\s*Atta|attachment/i.test(txt) };
@@ -359,32 +371,60 @@ var BBParser = (function () {
     var rankIdx = [], phoneIdx = [];
     all.forEach(function (l, i) { if (isRank(l)) rankIdx.push(i); if (PHONE_CELL.test(l)) phoneIdx.push(i); });
     if (rankIdx.length < 3 || phoneIdx.length < 3) return tb; // rows already whole
-    var run = 1, best = 1;
-    for (var k = 1; k < rankIdx.length; k++) { run = rankIdx[k] === rankIdx[k - 1] + 1 ? run + 1 : 1; if (run > best) best = run; }
-    var rows = [];
-    var phoneOf = function (l) { return l.match(PHONE_CELL)[1]; };
-    var skip = function (l) { return SNO_CELL.test(l) || HEAD_CELL.test(l.replace(/[.:]+$/, '')) || STATUS.test(l) || /nominal\s+roll|as\s+on/i.test(l); };
-    if (best >= 3) {
-      // one column after another: ranks, then names, then duty..., then phones
-      var ranks = rankIdx.map(function (i) { return all[i]; }), phones = phoneIdx.map(function (i) { return phoneOf(all[i]); });
-      var lastRank = rankIdx[rankIdx.length - 1], names = [];
-      for (var j = lastRank + 1; j < all.length && names.length < ranks.length; j++) {
-        var l = all[j]; if (skip(l) || isRank(l) || PHONE_CELL.test(l)) continue; names.push(l);
+    // Photo OCR reads a table in blocks: one row, or several rows column after column
+    // (their ranks, then their names — sometimes two names on one line — then duties, then phones).
+    // Cut at each run of rank cells; inside a block pair the i-th rank, name and phone.
+    var rows = [], phoneOf = function (l) { return l.match(PHONE_CELL)[1]; };
+    var junk = function (l) { return SNO_CELL.test(l) || HEAD_CELL.test(l.replace(/[.:]+$/, '')) || STATUS.test(l) || /nominal\s+roll|as\s+on\b/i.test(l) || isDutyText(l); };
+    var blocks = [], blk = null;
+    // "HC 2064 PC.5087" = two rank cells read as one line
+    var rankCells = function (l) {
+      if (isRank(l)) return [l.replace(/^\d{1,3}[.):]?\s+/, '')];
+      var m = l.match(/[A-Za-z.]{2,7}\s*[.\-:/]?\s*\d{1,6}/g);
+      return m && m.length > 1 && m.join(' ').replace(/\s+/g, '') === l.replace(/^\d{1,3}[.):]?\s+/, '').replace(/\s+/g, '') && m.every(isRank) ? m : null;
+    };
+    all.forEach(function (l) {
+      var rc = rankCells(l);
+      if (rc) {
+        if (!blk || blk.rest.length) { blk = { ranks: [], rest: [] }; blocks.push(blk); }
+        blk.ranks.push.apply(blk.ranks, rc); return;
       }
-      for (var n = 0; n < ranks.length; n++) rows.push([ranks[n].replace(/^\d{1,3}[.):]?\s+/, ''), names[n] || '', phones[n] || ''].join(' | '));
-    } else {
-      // one cell per line, row after row: a rank cell starts a man, his phone ends him
-      var cur = null;
-      all.forEach(function (l) {
-        if (isRank(l)) { if (cur) rows.push(cur.join(' | ')); cur = [l.replace(/^\d{1,3}[.):]?\s+/, '')]; return; }
-        if (!cur) return;
-        if (PHONE_CELL.test(l)) { cur.push(phoneOf(l)); rows.push(cur.join(' | ')); cur = null; return; }
-        if (!SNO_CELL.test(l) && !STATUS.test(l)) cur.push(l);
+      if (blk) blk.rest.push(l);
+    });
+    blocks.forEach(function (bk) {
+      var k = bk.ranks.length, phones = [], names = [];
+      bk.rest.forEach(function (l) {
+        if (PHONE_CELL.test(l)) { phones.push(phoneOf(l)); return; }
+        // phones with "DO" or with each other on one line ("DO 9063170111", "9963702085 7995995087")
+        var ph = l.match(/(?:\+?91[-\s]?)?[6-9]\d{9}\b/g);
+        if (ph && !/[A-Za-z]{3}/.test(l.replace(/(?:\+?91[-\s]?)?[6-9]\d{9}\b/g, '').replace(/\b(?:D\.?\s?O|Do|D\s?\/\s?Duty)\b/gi, ''))) { ph.forEach(function (x) { phones.push(x.slice(-10)); }); return; }
+        var t = l.replace(STATUS_TAIL, '').replace(/[\/|]+$/, '').trim();
+        if (!t || junk(t) || !/[A-Za-z]{2}/.test(t)) return;
+        names.push(t);
       });
-      if (cur) rows.push(cur.join(' | '));
-    }
+      // two names read as one line: "L.Raghu Babu T.Sambasivarao"
+      if (names.length < k) names = [].concat.apply([], names.map(splitNames));
+      // more phones than rank cells: OCR lost a rank — keep the man (he shows "Select rank"), never drop him
+      var cnt = Math.max(k, phones.length);
+      for (var n = 0; n < cnt; n++) rows.push([bk.ranks[n] || '', names[n] || '', phones[n] || ''].filter(Boolean).join(' | '));
+    });
     tb.lines = rows;
     return tb;
+  }
+  /** How many men the paper itself numbers (S.No 1..N), so a short read can be shown. 0 = not sure. */
+  function expectedCount(text) {
+    var seen = {};
+    String(text || '').split(/\r\n|[\r\n\u000b\u000c\u2028\u2029]/).forEach(function (l) {
+      var m = clean(l).match(/^(\d{1,3})\s?[.):]\s*(?:[|]|$|[A-Za-z])/) || clean(l).match(/^(\d{1,3})$/);
+      if (m) seen[+m[1]] = 1;
+    });
+    var best = 0;
+    Object.keys(seen).forEach(function (k) {
+      var n = +k, have = 0; if (n < 3 || n > 400) return;
+      for (var i = 1; i <= n; i++) if (seen[i]) have++;
+      if (have >= n * 0.7 && seen[1] && n > best) best = n;
+    });
+    return best;
   }
   var PHONE_LABEL = /^(?:ph(?:one)?|cell|mobile|mob|contact|cug|no)\.?\s*(?:no\.?)?\s*:?\s*$/i;
   /** A saved unit that is really a document heading ("Duty Memo", "Duty Pass Port"). */
@@ -463,6 +503,6 @@ var BBParser = (function () {
 
   return { parseLine: parseLine, parseLineAll: parseLineAll, parseText: parseText, validate: validate, format: format, rowsToText: rowsToText,
     normRank: normRank, findDistrict: findDistrict, placeDistrict: placeDistrict, fixPs: fixPs, unitName: unitName, osa: osa,
-    badUnit: badUnit, OFFICER: OFFICER, DISTRICTS: DISTRICTS, PLACES: PLACES };
+    badUnit: badUnit, expectedCount: expectedCount, OFFICER: OFFICER, DISTRICTS: DISTRICTS, PLACES: PLACES };
 })();
 if (typeof module !== 'undefined') module.exports = BBParser;
