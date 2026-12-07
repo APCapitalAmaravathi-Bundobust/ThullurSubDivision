@@ -11,14 +11,53 @@ export const go = hash => { if (location.hash === hash) window.dispatchEvent(new
 export const initials = n => String(n || '?').split(/[\s.]+/).filter(Boolean).slice(-2).map(w => w[0]).join('').toUpperCase();
 export const fmtDate = d => d ? d.split('-').reverse().join('.') : '';
 
+/* ---- fast screens: show the last copy at once, refresh from the server in the background ----
+ * Read actions are kept on the phone. Opening a screen again shows the kept copy with no waiting;
+ * the fresh copy is fetched behind it and the screen redraws only if something changed. */
+const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1 };
+const WRITES = { createEvent: ['listEvents'], saveRoll: ['getRoll', 'listEvents'], saveSettings: ['getSettings'], setUser: ['listUsers'] };
+const mem = {};
+const ckey = (a, d) => 'bb_c_' + (state.user?.email || '') + '_' + a + '_' + JSON.stringify(d || {});
+const cget = k => { if (k in mem) return mem[k]; try { const v = localStorage.getItem(k); return v ? (mem[k] = JSON.parse(v)) : undefined; } catch { return undefined; } };
+const cset = (k, v) => { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full: memory copy is enough */ } };
+export function dropCache(prefixActions) {
+  const pre = prefixActions.map(a => 'bb_c_' + (state.user?.email || '') + '_' + a + '_');
+  Object.keys(mem).forEach(k => pre.some(p => k.startsWith(p)) && delete mem[k]);
+  try { Object.keys(localStorage).forEach(k => pre.some(p => k.startsWith(p)) && localStorage.removeItem(k)); } catch {}
+}
+export function clearAllCache() {
+  Object.keys(mem).forEach(k => delete mem[k]);
+  try { Object.keys(localStorage).filter(k => k.startsWith('bb_c_')).forEach(k => localStorage.removeItem(k)); } catch {}
+}
+const inflight = {};
+function refresh(action, data, k) {
+  if (inflight[k]) return inflight[k];
+  inflight[k] = api(action, data, state.token).then(v => {
+    const changed = JSON.stringify(v) !== JSON.stringify(cget(k));
+    cset(k, v);
+    if (changed) window.dispatchEvent(new CustomEvent('bb:fresh', { detail: { action } }));
+    return v;
+  }).finally(() => delete inflight[k]);
+  return inflight[k];
+}
+
 export async function call(action, data) {
-  try { return await api(action, data, state.token); }
-  catch (e) {
-    if (e.code === 'queued') { toast(HINT.offline, 'warn'); throw e; }
-    if (e.code === 'auth') { logout(); }
-    if (e.code === 'forbidden') toast(HINT.noPerm, 'error'); else toast(e.message, 'error');
-    throw e;
+  if (READS[action] && state.token) {
+    const k = ckey(action, data), hit = cget(k);
+    if (hit !== undefined) { refresh(action, data, k).catch(() => {}); return JSON.parse(JSON.stringify(hit)); }
+    try { return JSON.parse(JSON.stringify(await refresh(action, data, k))); } catch (e) { return handle(e); }
   }
+  try {
+    const out = await api(action, data, state.token);
+    if (WRITES[action]) dropCache(WRITES[action]);
+    return out;
+  } catch (e) { return handle(e); }
+}
+function handle(e) {
+  if (e.code === 'queued') { toast(HINT.offline, 'warn'); throw e; }
+  if (e.code === 'auth') logout();
+  if (e.code === 'forbidden') toast(HINT.noPerm, 'error'); else toast(e.message, 'error');
+  throw e;
 }
 
 /* ---- toast ---- */
@@ -56,16 +95,30 @@ export function bottomNav(active, eventId) {
 export const roleBadge = role => `<span class="badge role-${role}">${esc(ROLES[role]?.label || role)}</span>`;
 
 export function logout() {
-  try { localStorage.removeItem('bb_session'); } catch {}
+  try { localStorage.removeItem('bb_session'); localStorage.removeItem('bb_me'); } catch {}
+  clearAllCache();
   state.user = null; state.token = '';
   try { window.google?.accounts?.id?.disableAutoSelect(); } catch {}
   go('#/login');
 }
 
 /* ---- session ---- */
-export async function startSession(token) {
+export async function startSession(token, opts = {}) {
   state.token = token;
+  // app re-opened with the same sign-in: start at once from the kept profile, check it in the background
+  let kept = null; try { kept = JSON.parse(localStorage.getItem('bb_me') || 'null'); } catch {}
+  if (opts.fast && kept && kept.token === token) {
+    Object.assign(state, { user: kept.me.user, settings: kept.me.settings || {}, counts: kept.me.counts || {} });
+    api('whoami', {}, token).then(me => {
+      try { localStorage.setItem('bb_me', JSON.stringify({ token, me })); } catch {}
+      const roleChanged = me.user.role !== state.user.role || me.user.status !== state.user.status;
+      Object.assign(state, { user: me.user, settings: me.settings || {}, counts: me.counts || {} });
+      if (roleChanged) go(me.user.status === 'active' ? '#/' : '#/pending');
+    }).catch(e => { if (e.code === 'auth') logout(); });
+    return;
+  }
   const me = await call('whoami', {});
+  try { localStorage.setItem('bb_me', JSON.stringify({ token, me })); } catch {}
   state.user = me.user; state.settings = me.settings || {}; state.counts = me.counts || {};
   try { localStorage.setItem('bb_session', JSON.stringify({ token, at: Date.now() })); localStorage.setItem('bb_unit', JSON.stringify({ unitName: state.settings.unitName, district: state.settings.district, logo: state.settings.logo })); } catch {}
   document.title = 'BB Scheme Builder';

@@ -9,16 +9,18 @@ const QUICK_RANKS = ['ASI', 'HC', 'PC', 'WPC', 'HG', 'SI'];
 const PAGE = 60;
 
 const fmt = r => window.BBParser.format(r);
+// the line as it came in (WhatsApp / OCR / file), shown under the standard form so changes can be checked
+const orig = r => r.raw && r.raw.replace(/\W/g, '') !== fmt(r).replace(/\W/g, '') ? `<span class="orig small">Original: ${esc(r.raw)}</span>` : '';
 function card(r, i, d) {
   const iss = r.issues.map(x => `<span class="badge ${TAG[x.level === 'error' ? 'error' : x.level][1]}">${ISSUES[x.code].text}</span>`).join('');
-  if (r.status === 'valid') return `<button class="row ok" data-edit="${i}"><div class="grow"><b>${esc([r.rank, r.gno, r.name].filter(Boolean).join(' '))}</b><span class="muted small">${esc(r.cell)} · ${esc(r.ps)}</span></div>${icon('checkCircle', 20, 'var(--green)')}</button>`;
+  if (r.status === 'valid') return `<button class="row ok" data-edit="${i}"><div class="grow"><b>${esc(fmt(r))}</b>${orig(r)}</div>${icon('checkCircle', 20, 'var(--green)')}</button>`;
   const dups = r.issues.filter(x => x.with).flatMap(x => x.with).filter((v, k, a) => a.indexOf(v) === k)
     .map(j => `<p class="small dupl">↔ ${esc(fmt(d.records[j]))}</p>`).join('');
   const rankPick = r.issues.some(x => x.code === 'rank_missing')
     ? `<div class="chips pick">${QUICK_RANKS.map(k => `<button data-rank="${i}" data-v="${k}">${k}</button>`).join('')}<button data-edit="${i}">More…</button></div>` : '';
   const canApprove = r.status === 'manual';
   return `<article class="card vcard ${r.status}" data-i="${i}">
-    <div class="vhead"><b>${esc(fmt(r))}</b></div>
+    <div class="vhead"><b>${esc(fmt(r))}</b>${orig(r)}</div>
     <div class="badges">${iss}</div>${dups}${rankPick}
     <div class="btn-row">
       <button class="btn sm outline" data-edit="${i}">${icon('edit', 16)} ${L.edit}</button>

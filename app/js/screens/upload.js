@@ -16,6 +16,7 @@ function fileCard(f) {
     line = bad; ic = f.fix ? icon('alert', 22, 'var(--amber)') : icon('checkCircle', 22, 'var(--green)');
   }
   return `<div class="card file"><span class="kind ${KIND_STYLE[f.kind]}">${f.kind}</span><div class="grow"><b class="clip">${esc(f.name)}</b>${line}</div>${ic}
+    ${f.text ? `<button class="icon-btn sm light" data-text="${f.id}" aria-label="See the text read from this file">${icon('file', 18)}</button>` : ''}
     ${f.status !== 'reading' ? `<button class="icon-btn sm" data-del="${f.id}" aria-label="Remove file">${icon('x', 18)}</button>` : ''}</div>`;
 }
 
@@ -53,6 +54,7 @@ const screen = {
     const redraw = () => { if (!location.hash.includes(id + '/upload')) return; root.innerHTML = screen.render(ctx); screen.mount(root, ctx); };
     const server = (a, data) => call(a, data);
     const addText = (f, text) => {
+      f.text = String(text || '').slice(0, 30000);
       const recs = window.BBParser.parseText(text, { district: window.BBParser.findDistrict(f.name.replace(/[_.\-]+/g, ' ')) }).map(r => ({ ...r, fileId: f.id }));
       d.records.push(...recs); revalidate(id);
       f.status = 'done'; f.count = recs.length; f.fix = d.records.filter(r => r.fileId === f.id && r.status !== 'valid').length;
@@ -69,6 +71,13 @@ const screen = {
     };
     root.querySelectorAll('[data-pick]').forEach(inp => inp.onchange = () => { handle([...inp.files]); inp.value = ''; });
     root.querySelector('[data-camera]').onclick = () => openCamera(files => handle(files), root.querySelector('[data-camera-fallback]'));
+    root.querySelectorAll('[data-text]').forEach(b => b.onclick = () => {
+      const f = d.files.find(x => x.id === b.dataset.text); if (!f) return;
+      sheet(`<h2 class="h-md">Text read from file</h2><p class="muted small clip">${esc(f.name)}</p>
+        <div class="readtext">${esc(f.text)}</div>
+        <p class="tip">ఈ text నుంచే records తయారవుతాయి. ఇక్కడ పేర్లు తప్పుగా ఉంటే photo మళ్లీ స్పష్టంగా తీయండి.</p>
+        <div class="btn-row"><button class="btn primary grow" data-close>Close</button></div>`);
+    });
     root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
       d.files = d.files.filter(f => f.id !== b.dataset.del); d.records = d.records.filter(r => r.fileId !== b.dataset.del);
       revalidate(id); redraw();

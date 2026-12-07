@@ -16,29 +16,45 @@ import soon from './screens/soon.js';
 const SCREENS = [login, pending, newEvent, upload, verify, settings, users, soon, dashboard /* dashboard last = default */];
 const root = document.getElementById('app');
 
-async function route() {
+let routeNo = 0;
+async function route(opts = {}) {
+  const silent = opts.silent === true, no = ++routeNo;
   const hash = location.hash || '#/';
   if (!state.user && !hash.startsWith('#/login')) return go('#/login');
   if (state.user && state.user.status !== 'active' && !hash.startsWith('#/pending') && !hash.startsWith('#/login')) return go('#/pending');
   const screen = SCREENS.find(s => s.match(hash)) || dashboard;
   if (screen.guard && !screen.guard()) { toast(HINT.noPerm, 'error'); return go('#/'); }
   const params = screen.match(hash) || {};
-  root.innerHTML = '<div class="loading"><span class="spinner"></span></div>';
+  // spinner only when loading is really slow (kept data shows at once, so usually never)
+  const spin = silent ? 0 : setTimeout(() => { if (no === routeNo) root.innerHTML = '<div class="loading"><span class="spinner"></span></div>'; }, 180);
+  const y = window.scrollY;
   try {
     const ctx = { params: typeof params === 'object' ? params : {} };
     if (screen.load) await screen.load(ctx);
+    clearTimeout(spin);
+    if (no !== routeNo) return; // user already moved to another screen
     root.innerHTML = screen.render(ctx);
     screen.mount && screen.mount(root, ctx);
-    root.scrollTop = 0; window.scrollTo(0, 0);
-  } catch (e) { console.error(e); root.innerHTML = `<div class="error-page"><p>${e.message}</p><a class="btn" href="#/">Home</a></div>`; }
+    if (silent) window.scrollTo(0, y); else { root.scrollTop = 0; window.scrollTo(0, 0); }
+  } catch (e) { clearTimeout(spin); if (no !== routeNo || silent) return; console.error(e); root.innerHTML = `<div class="error-page"><p>${e.message}</p><a class="btn" href="#/">Home</a></div>`; }
 }
+
+/* fresh data arrived from the server: redraw quietly, unless the user is typing or a sheet is open */
+let freshT;
+window.addEventListener('bb:fresh', () => {
+  clearTimeout(freshT);
+  freshT = setTimeout(() => {
+    const busy = document.querySelector('.sheet-wrap, .cam-wrap') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    if (!busy && state.user) route({ silent: true });
+  }, 120);
+});
 
 async function boot() {
   document.documentElement.dataset.demo = isDemo() ? '1' : '0';
   let saved = null; try { saved = JSON.parse(localStorage.getItem('bb_session') || 'null'); } catch {}
   const fresh = saved && (isDemo() || Date.now() - saved.at < 55 * 60 * 1000); // Google tokens live 1 hour
-  if (fresh) { try { await startSession(saved.token); } catch { go('#/login'); } }
-  window.addEventListener('hashchange', route);
+  if (fresh) { try { await startSession(saved.token, { fast: true }); } catch { go('#/login'); } }
+  window.addEventListener('hashchange', () => route());
   route();
   flushQueue().then(n => n && toast(`${n} saved changes sent`));
 }

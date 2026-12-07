@@ -1,128 +1,305 @@
-/* BB Scheme Builder — nominal roll parser.
+/* BB Scheme Builder — nominal roll parser (v2, 07.12.2026).
  * One file shared by the browser app, the Apps Script backend (copied as Parser.gs) and the tests.
  * Turns any text (Word, Excel, PDF, OCR, WhatsApp) into standard records:
  *   SI 3055 G.Kotaiah 9121102163 Kurichedu PS, Prakasam District.
+ *
+ * v2: the fields may come in ANY order and with any separator ( | , ; tab or just spaces):
+ *   "Chirala II Town PS | 9121102142 | B.Naga Bhushanam | CI | 4376."
+ *   "9494530800 | Bapatla Town PS | PC | G. Bala Krishna | 4479"
+ * Every piece is recognised by its shape: 10-digit number = mobile, rank word = rank,
+ * short number = Belt No / G.No, PS words or a known place = Police Station, the rest = name.
+ * Several people on one line (OCR often joins lines) are split into separate records.
  */
 var BBParser = (function () {
   // Rank aliases -> standard rank. Add a new rank here and it works everywhere.
   var RANK_ALIASES = [
-    ['ADDL.SP', 'Addl.SP'], ['ADDL SP', 'Addl.SP'], ['ADDL. SP', 'Addl.SP'], ['ASP', 'Addl.SP'],
+    ['ADDL.SP', 'Addl.SP'], ['ADDLSP', 'Addl.SP'], ['ASP', 'Addl.SP'],
     ['DSP', 'DSP'], ['WCI', 'WCI'], ['CI', 'CI'], ['RI', 'RI'],
     ['WSI', 'WSI'], ['RSI', 'RSI'], ['SI', 'SI'],
     ['ARSI', 'ARSI'], ['WASI', 'WASI'], ['ASI', 'ASI'],
     ['WHC', 'WHC'], ['ARHC', 'ARHC'], ['HC', 'HC'],
-    ['WPC', 'WPC'], ['ARPC', 'ARPC'], ['APSP PC', 'PC'], ['PC', 'PC'],
+    ['WPC', 'WPC'], ['ARPC', 'ARPC'], ['PC', 'PC'],
     ['WHG', 'WHG'], ['HG', 'HG']
   ];
+  // Common OCR misreads of a rank, used only when the rank stands alone in its own column.
+  var OCR_RANKS = { WEC: 'WPC', WFC: 'WPC', WPG: 'WPC', WRC: 'WPC', VPC: 'WPC', PG: 'PC', FC: 'PC', HO: 'HC', H6: 'HG', HQ: 'HG', WH6: 'WHG', S1: 'SI', C1: 'CI', ASL: 'ASI', AS1: 'ASI' };
   var OFFICER = { 'Addl.SP': 1, 'DSP': 1, 'CI': 1, 'WCI': 1, 'RI': 1, 'SI': 1, 'WSI': 1, 'RSI': 1 };
   var DISTRICTS = ['SPSR Nellore', 'Nellore', 'Prakasam', 'Bapatla', 'Palnadu', 'Guntur', 'Krishna', 'NTR', 'Eluru',
     'West Godavari', 'East Godavari', 'Kakinada', 'Konaseema', 'Visakhapatnam', 'Anakapalli', 'Vizianagaram',
     'Srikakulam', 'Tirupati', 'Chittoor', 'Annamayya', 'Kurnool', 'Nandyal', 'Anantapur', 'Sri Sathya Sai', 'YSR Kadapa', 'Kadapa', 'Parvathipuram Manyam', 'Alluri Sitharama Raju'];
+  // Police stations / places -> district. Used to fill the district and to tell a place from a name.
+  // Add new places here when they come up (spelling with or without the last "u" both work).
+  var PLACES = {
+    'Bapatla': ['Bapatla', 'Pittalavanipalem', 'Karlapalem', 'Chirala', 'Vetapalem', 'Inkollu', 'Karamchedu', 'Parchur', 'Martur',
+      'Yaddanapudi', 'Addanki', 'Panguluru', 'J.Panguluru', 'Santhamaguluru', 'Ballikurava', 'Korisapadu', 'Medarametla', 'Chinnaganjam',
+      'Repalle', 'Cherukupalli', 'Nizampatnam', 'Kolluru', 'Bhattiprolu', 'Vemuru', 'Amarthaluru', 'Amruthaluru', 'Tsunduru', 'Nagaram', 'Chandole'],
+    'Guntur': ['Tadikonda', 'Thulluru', 'Thullur', 'Mangalagiri', 'Tadepalli', 'Pedakakani', 'Vatticherukuru', 'Ponnur', 'Tenali', 'Duggirala',
+      'Kollipara', 'Chebrolu', 'Medikonduru', 'Phirangipuram', 'Pedanandipadu', 'Arundelpet', 'Pattabhipuram', 'Nallapadu', 'Lalapet', 'Nagarampalem'],
+    'Palnadu': ['Narasaraopet', 'Chilakaluripet', 'Sattenapalli', 'Vinukonda', 'Macherla', 'Gurazala', 'Piduguralla', 'Dachepalli', 'Karempudi',
+      'Nadendla', 'Edlapadu', 'Rompicherla', 'Ipuru', 'Bollapalli', 'Nekarikallu', 'Muppalla', 'Rajupalem', 'Krosur', 'Amaravathi', 'Bellamkonda',
+      'Atchampet', 'Veldurthi', 'Rentachintala', 'Durgi', 'Nuzendla', 'Savalyapuram'],
+    'Prakasam': ['Ongole', 'Kurichedu', 'Kanigiri', 'Markapur', 'Giddalur', 'Darsi', 'Podili', 'Tangutur', 'Kothapatnam', 'Chimakurthi', 'Maddipadu',
+      'Santhanuthalapadu', 'Naguluppalapadu', 'Cumbum', 'Yerragondapalem', 'Tripuranthakam', 'Donakonda', 'Mundlamuru', 'Bestavaripeta',
+      'Racherla', 'Komarolu', 'Ardhaveedu', 'Dornala', 'Pullalacheruvu', 'Tarlupadu', 'Hanumanthunipadu', 'Veligandla', 'Pedacherlopalli']
+  };
   // Spelling fixes for PS / unit names (grow this list as you see new mistakes).
-  var PS_FIXES = [[/\bTaluika\b/gi, 'Taluka'], [/\bNellre\b/gi, 'Nellore'], [/\bDistric\b(?!t)/gi, 'District'],
-    [/\bP\.\s?S\b\.?/g, 'PS'], [/\bPS\s*\./g, 'PS'], [/\btown\b/g, 'Town'], [/\s+,/g, ','], [/,(?=\S)/g, ', ']];
+  var PS_FIXES = [[/\bTaluika\b/gi, 'Taluka'], [/\bNellre\b/gi, 'Nellore'], [/\bDistric\b(?!t)/gi, 'District'], [/\bBapalta\b/gi, 'Bapatla'],
+    [/\bP\.\s?S\b\.?/gi, 'PS'], [/\bPs\b/g, 'PS'], [/\bps\b/g, 'PS'], [/\bPS\s*\./g, 'PS'], [/\btown\b/g, 'Town'], [/\brural\b/g, 'Rural'],
+    [/\s+,/g, ','], [/,(?=\S)/g, ', ']];
+  var UNIT_RE = /\b(?:PS|UPS|P\.S|Police\s+Station|Town|Rural|Urban|Circle|SDPO|CCS|DAR|SB|DSB|DCRB|IT\s?Core|Traffic|Range|APSP|Bn|Battalion|Mahila|Women\s+PS|Control\s+Room|HQ|Head\s?Quarters|Office|Unit|SEB|Spl\.?\s?Branch|Special\s+Branch)\b/i;
 
-  var rankRe = new RegExp('^\\s*(?:\\d+[.)]?\\s+)?(?:Sri\\.?\\s+)?(' +
-    RANK_ALIASES.map(function (a) { return a[0].replace(/\./g, '\\.?').replace(/ /g, '\\s*'); }).join('|') +
-    ')(?=[\\s,\\-.:\\d]|$)[\\s,\\-.:]*', 'i');
+  function clean(s) {
+    return String(s == null ? '' : s).replace(/[ \t]/g, ' ').replace(/["“”]/g, '').replace(/[¦｜]/g, '|').replace(/\s+/g, ' ').trim();
+  }
+  var squash = function (s) { return String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  var RANK_KEYS = {};
+  RANK_ALIASES.forEach(function (a) { RANK_KEYS[squash(a[0])] = a[1]; });
 
-  function clean(s) { return String(s == null ? '' : s).replace(/[\u00a0\t]/g, ' ').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim(); }
-
-  function normRank(r) {
-    var u = r.toUpperCase().replace(/\s+/g, ' ').replace(/\.\s*/g, '.');
-    for (var i = 0; i < RANK_ALIASES.length; i++) {
-      var k = RANK_ALIASES[i][0].replace(/\.\s*/g, '.');
-      if (u === k || u.replace(/\./g, '') === k.replace(/\./g, '').replace(/ /g, '') || u.replace(/[.\s]/g, '') === k.replace(/[.\s]/g, '')) return RANK_ALIASES[i][1];
-    }
-    return r.toUpperCase();
+  function normRank(r) { var k = squash(r); return RANK_KEYS[k] || OCR_RANKS[k] || String(r).toUpperCase(); }
+  function rankOf(word, alone) {
+    var k = squash(word);
+    if (!k || k.length > 6) return '';
+    if (RANK_KEYS[k]) return RANK_KEYS[k];
+    return alone && OCR_RANKS[k] ? OCR_RANKS[k] : '';
   }
 
-  function findDistrict(s) {
+  // ---- districts & places ----
+  function osa(a, b) { // edit distance with swaps (Bapalta -> Bapatla = 1)
+    var d = [], i, j;
+    for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (j = 0; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) {
+      var c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+  }
+  function findDistrict(s, fuzzy) {
+    s = String(s || '');
     for (var i = 0; i < DISTRICTS.length; i++) {
       var re = new RegExp('\\b' + DISTRICTS[i].replace(/ /g, '\\s+') + '\\b', 'i');
       if (re.test(s)) return DISTRICTS[i] === 'Nellore' ? 'SPSR Nellore' : DISTRICTS[i];
     }
+    if (fuzzy) {
+      var words = s.split(/[^A-Za-z]+/);
+      for (var w = 0; w < words.length; w++) {
+        if (words[w].length < 6) continue;
+        for (var k = 0; k < DISTRICTS.length; k++) {
+          if (/\s/.test(DISTRICTS[k]) || DISTRICTS[k].length < 6) continue;
+          if (osa(words[w].toLowerCase(), DISTRICTS[k].toLowerCase()) <= 1) return DISTRICTS[k] === 'Nellore' ? 'SPSR Nellore' : DISTRICTS[k];
+        }
+      }
+    }
+    return '';
+  }
+  var placeKey = function (w) { return w.toLowerCase().replace(/[^a-z]/g, '').replace(/u$/, ''); };
+  var PLACE_INDEX = {};
+  Object.keys(PLACES).forEach(function (d) { PLACES[d].forEach(function (p) { PLACE_INDEX[placeKey(p.replace(/^[A-Z]\./, ''))] = d; }); });
+  /** District of a known place written in the text ('' if none). */
+  function placeDistrict(s) {
+    var words = String(s || '').split(/[\s,.\-/()]+/);
+    for (var i = 0; i < words.length; i++) { var k = placeKey(words[i]); if (k.length > 3 && PLACE_INDEX[k]) return PLACE_INDEX[k]; }
     return '';
   }
 
   function fixPs(ps) {
-    var out = ps;
+    var out = String(ps || '');
     PS_FIXES.forEach(function (f) { out = out.replace(f[0], f[1]); });
-    return out.replace(/\s+/g, ' ').replace(/^[\s,.\-]+|[\s,.\-]+$/g, '');
+    return out.replace(/\s+/g, ' ').replace(/^[\s,.\-|]+|[\s,.\-|]+$/g, '');
+  }
+
+  // ---- shape tests for a piece of text ----
+  function placeScore(t) {
+    var s = 0;
+    if (UNIT_RE.test(t)) s += 3;
+    if (placeDistrict(t)) s += 3;
+    if (findDistrict(t, true)) s += 2;
+    return s;
+  }
+  function nameScore(t) {
+    var s = 0;
+    if (/^(?:Sri\.?\s+|Smt\.?\s+)?[A-Za-z]{1,2}\s?\.\s?\S/.test(t) || /^(?:Sri\.?\s+|Smt\.?\s+)?(?:[A-Z][a-z]?\s){1,3}[A-Za-z]{3,}/.test(t)) s += 2; // G. Bala, Ch Ajay, N V Subbarao, J.SEREESHA
+    if (/\s[A-Z]\.?(?:\s?[A-Z]\.?){0,2}$/.test(t)) s += 2;                    // Subbarao N.V.
+    if (/^(?:Sri|Smt)\b/i.test(t)) s += 2;
+    if (/\S\s+\S/.test(t)) s += 0.5; // tie-break: a name usually has two words, a place one
+    return s;
+  }
+
+  /** Cut a text piece where a name runs into a place: "M.Ramaiah Chinnaganjam", "E. Praveen Cherukupalli PS". */
+  function splitNamePlace(t) {
+    var m = t.match(/^(.*?\S)\s+((?:Old\s|New\s)?[A-Z][A-Za-z.]*(?:\s(?:I|II|III|1|2|3))?(?:\s(?:Town|Rural|Urban))?\s(?:PS|UPS|Circle|SDPO|P\.S\.?))$/i)
+      || t.match(/^(.*?\S)\s+((?:CCS|DAR|IT Core|SB|DSB|DCRB)\b.*)$/);
+    if (m && nameScore(m[1]) && !placeScore(m[1])) return [m[1], m[2]];
+    var w = t.split(' ');
+    if (w.length >= 2) {
+      // place word(s) at the end: "M.Ramaiah Chinnaganjam" / "G Anitha Chirala Rural"
+      for (var i = 1; i < w.length; i++) {
+        var head = w.slice(0, i).join(' '), tail = w.slice(i).join(' ');
+        if (placeDistrict(w[i]) && nameScore(head) && !placeScore(head)) return [head, tail];
+      }
+      // place word at the start: "Kolluru M.Ramaiah"
+      for (var j = w.length - 1; j >= 1; j--) {
+        var h2 = w.slice(0, j).join(' '), t2 = w.slice(j).join(' ');
+        if ((placeDistrict(h2) || UNIT_RE.test(w[j - 1])) && nameScore(t2) && !placeScore(t2)) return [h2, t2];
+      }
+    }
+    return [t];
+  }
+
+  /** Text line -> list of typed pieces {t:'phone'|'rank'|'num'|'text', v, sn}. */
+  function pieces(line) {
+    var s = clean(line);
+    // pipes misread by OCR: " l " or " ! " always; " I " / " 1 " when the line already uses pipes
+    s = s.replace(/\s[l!]\s/g, ' | ');
+    if ((s.match(/\||\s[I1](?=\s)(?!\s(?:Town|Rural)\b)/g) || []).length >= 3) s = s.replace(/\s[I1](?=\s)(?!\s(?:Town|Rural)\b)/g, ' |');
+    // "Bapatla Town PS Inkollu" (two places joined): cut after PS
+    s = s.replace(/\b(PS|UPS)\s+(?=[A-Za-z])/g, '$1 | ');
+    // glue "Addl. SP", "APSP PC"; split "PC-3843", "HC3055"
+    s = s.replace(/\bAddl\.?\s*S\.?P\b\.?/gi, 'ADDL.SP').replace(/\bAPSP\s+PC\b/gi, 'PC')
+      .replace(/\b([A-Za-z]{2,4})[-.:/]?(\d{1,6})\b/g, function (m0, a, n) { return rankOf(a) ? a + ' ' + n : m0; })
+      .replace(/(\d{5})\s(\d{5})(?!\d)/g, '$1$2');
+    var out = [], fields = s.split(/\s*[|;,]\s*/);
+    var sn = /^\d{1,4}[.)]\s/.test(s);
+    fields.forEach(function (f, fi) {
+      f = f.trim(); if (!f) return;
+      var words = f.split(' '), text = [];
+      var flush = function () { if (text.length) { out.push({ t: 'text', v: text.join(' ') }); text = []; } };
+      words.forEach(function (w, wi) {
+        var digits = w.replace(/^\+?91[-]?(?=\d{10}$)/, '').replace(/[.,:;)(-]+$/, '').replace(/^[(]/, '');
+        if (/^\d+$/.test(digits)) {
+          flush();
+          if (digits.length >= 7) {
+            if (digits.length === 20) { out.push({ t: 'phone', v: digits.slice(0, 10) }); out.push({ t: 'phone', v: digits.slice(10) }); }
+            else out.push({ t: 'phone', v: digits.length === 11 && digits[0] === '0' ? digits.slice(1) : digits });
+          } else out.push({ t: 'num', v: digits, sn: sn && fi === 0 && wi === 0 });
+          return;
+        }
+        if (/^(?:Sri|Smt|Kum)\.?$/i.test(w)) return;
+        var rk = rankOf(w, words.length === 1);
+        if (rk && !(text.length && /^(?:I|II|III)$/.test(w))) { flush(); out.push({ t: 'rank', v: rk }); return; }
+        text.push(w);
+      });
+      flush();
+    });
+    // split text pieces where a name runs into a place
+    var res = [];
+    out.forEach(function (p) {
+      if (p.t !== 'text') return res.push(p);
+      var v = p.v.replace(/^[\s.\-]+|\s*-+$|\s+$/g, '');
+      if (!/\b[A-Z]\.$/.test(v)) v = v.replace(/\.+$/, '');
+      if (!v) return;
+      splitNamePlace(v).forEach(function (x) { res.push({ t: 'text', v: x }); });
+    });
+    return res;
+  }
+
+  /** A group of pieces (one person) -> record. */
+  function build(ps, ctxDistrict, raw) {
+    var r = { rank: '', gno: '', name: '', cell: '', cell2: '', ps: '', district: '', raw: raw };
+    var nums = [], texts = [], phones = [], rankAt = -1;
+    ps.forEach(function (p, i) {
+      if (p.t === 'phone') phones.push(p.v);
+      else if (p.t === 'rank') { if (!r.rank) { r.rank = p.v; rankAt = i; } }
+      else if (p.t === 'num') nums.push({ v: p.v, i: i, sn: p.sn });
+      else texts.push(p.v);
+    });
+    if (nums.length > 1) nums = nums.filter(function (n) { return !n.sn; });
+    else if (nums.length === 1 && nums[0].sn && nums[0].i === 0 && ps.length > 1 && ps[1].t !== 'rank' && r.rank) nums = [];
+    if (nums.length) {
+      var after = nums.filter(function (n) { return n.i === rankAt + 1; })[0];
+      r.gno = (after || nums[0]).v;
+    }
+    r.cell = phones[0] || ''; r.cell2 = phones[1] || '';
+    // district written as its own piece ("Prakasam District", "Bapalta")
+    var rest = [];
+    texts.forEach(function (t) {
+      var d = findDistrict(t, true);
+      var bare = t.replace(/\bDist(?:rict|\.)?\b\.?/gi, '').replace(/\bSPSR\b/gi, '').trim();
+      if (d && (findDistrict(bare, true) === d) && bare.split(' ').length <= 2 && !UNIT_RE.test(bare)) { r.district = r.district || d; return; }
+      rest.push(t);
+    });
+    // pick the name: best name shape, least place shape
+    var best = -1, bestScore = -99;
+    rest.forEach(function (t, i) {
+      var sc = nameScore(t) - placeScore(t);
+      if (sc > bestScore) { bestScore = sc; best = i; }
+    });
+    var onlyPlace = rest.length === 1 && placeScore(rest[0]) >= 3 && !nameScore(rest[0]);
+    if (best > -1 && !onlyPlace) { r.name = rest[best]; rest.splice(best, 1); }
+    r.name = clean(r.name).replace(/^(?:Sri|Smt)\.?\s+/i, '').replace(/^[,.\-\s]+|[,\-\s]+$/g, '');
+    var place = fixPs(rest.join(', '));
+    if (!r.rank && /\bSDPO\b|Sub-Divn/i.test(place)) r.rank = 'DSP';
+    r.district = r.district || findDistrict(place, true) || placeDistrict(place) || ctxDistrict || '';
+    if (r.district) {
+      var dn = r.district.replace(/^SPSR /, '');
+      place = fixPs(place.replace(new RegExp(',?\\s*(?:SPSR\\s+)?' + dn + '\\s+Dist(?:rict|\\.)?\\.?', 'i'), ''));
+    }
+    r.ps = place;
+    if (!r.name && !r.cell) return null;
+    if (!r.rank && !r.cell && !r.gno) return null;
+    return r;
+  }
+
+  /** Split the pieces of one line into people (OCR and copy-paste often join several lines). */
+  function group(ps) {
+    var phones = 0, ranks = 0;
+    ps.forEach(function (p) { if (p.t === 'phone') phones++; if (p.t === 'rank') ranks++; });
+    if (phones <= 1 && ranks <= 1) return [ps];
+    if (phones === 2 && ranks <= 1 && ps.filter(function (p) { return p.t === 'text'; }).length <= 2) return [ps]; // one man, two phones
+    var out = [], cur = [], has = {};
+    var done = function () { return has.phone && has.rank && has.num && has.text >= 2; };
+    var isDist = function (p) { return p.t === 'text' && findDistrict(p.v, true) && p.v.replace(/\bDist(?:rict|\.)?\b\.?/gi, '').trim().split(' ').length <= 2 && !UNIT_RE.test(p.v); };
+    ps.forEach(function (p) {
+      if (isDist(p)) { cur.push(p); return; } // "Bapalta" / "Prakasam District" belongs to the man before it
+      var clash = p.t === 'text' ? (has.text || 0) >= 2 : has[p.t];
+      if (cur.length && (clash || done())) { out.push(cur); cur = []; has = {}; }
+      cur.push(p);
+      has[p.t] = p.t === 'text' ? (has.text || 0) + 1 : 1;
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  }
+
+  /** Parse one person line. Returns null when the line holds no person. */
+  function parseLine(raw, ctxDistrict) {
+    var recs = parseLineAll(raw, ctxDistrict);
+    return recs[0] || null;
+  }
+  function parseLineAll(raw, ctxDistrict) {
+    var s = clean(raw);
+    if (!s) return [];
+    var groups = group(pieces(s));
+    var out = [];
+    groups.forEach(function (g) { var r = build(g, ctxDistrict, groups.length > 1 ? g.map(function (p) { return p.v; }).join(' | ') : s); if (r) out.push(r); });
+    return out;
   }
 
   /** Is this line a group header such as "Prakasam District" or "Thulluru PS"? */
   function isHeader(line) {
     var s = clean(line);
-    if (!s || /\d{5}/.test(s) || rankRe.test(s)) return false;
+    if (!s || /\d{5}/.test(s)) return false;
+    if (pieces(s).some(function (p) { return p.t === 'rank'; })) return false;
     return s.length < 60;
-  }
-
-  /** Parse one person line. Returns null when the line holds no person. */
-  function parseLine(raw, ctxDistrict) {
-    var s = clean(raw);
-    if (!s) return null;
-    var m = s.match(rankRe);
-    var rank = m ? normRank(m[1]) : '';
-    var rest = m ? s.slice(m[0].length) : s.replace(/^\d+[.)]?\s+/, '');
-    rest = rest.replace(/^Sri\.?\s+/i, '');
-    var gno = '';
-    var g = rest.match(/^(\d{1,7})\b[\s,.\-]*/);
-    if (g && !/^\d{8,}/.test(rest)) { gno = g[1]; rest = rest.slice(g[0].length); }
-    // phones: 10 digits, "98765 43210", or glued pairs
-    var phones = [];
-    var pm = rest.match(/(?:\+?91[\s-]?)?(\d{5}\s\d{5}(?!\d)|\d{10,22})/);
-    var pre = rest, post = '';
-    if (pm) {
-      var d = pm[1].replace(/\s/g, '');
-      if (d.length === 20) phones = [d.slice(0, 10), d.slice(10)];
-      else phones = [d];
-      pre = rest.slice(0, pm.index);
-      post = rest.slice(pm.index + pm[0].length);
-    } else {
-      var c = rest.indexOf(',');
-      if (c > 0) { pre = rest.slice(0, c); post = rest.slice(c + 1); }
-    }
-    var parts = pre.split(',').map(clean).filter(Boolean);
-    var name = parts.shift() || '';
-    // a unit written before the phone: "M.Hanumantha Rao Kothapet PS"
-    var um = name.match(/\s((?:Old\s|New\s)?[A-Z][A-Za-z.]*(?:\s(?:I|II|III|1|2|3)\s?Town)?\s(?:PS|UPS|Circle|SDPO)|CCS|DAR|IT Core|SB|DSB)$/);
-    if (um) { parts.unshift(um[1]); name = name.slice(0, um.index); }
-    // rank written after the name: "Sri K Sankuraiah, DSP DAR"
-    if (!rank && parts.length) {
-      var rm = parts[0].match(rankRe);
-      if (rm) { rank = normRank(rm[1]); parts[0] = clean(parts[0].slice(rm[0].length)); }
-    }
-    if (!rank && /\bSDPO\b|Sub-Divn/i.test(parts.join(' ') + ' ' + post)) rank = 'DSP';
-    var ps = fixPs(parts.concat(clean(post) ? [clean(post)] : []).filter(Boolean).join(', '));
-    var district = findDistrict(ps) || ctxDistrict || '';
-    if (district && !findDistrict(ps)) ps = ps; // district kept separately
-    ps = fixPs(ps.replace(new RegExp(',?\\s*(?:SPSR\\s+)?' + (district || '@@').replace(/^SPSR /, '') + '\\s+District\\.?', 'i'), '')
-      .replace(new RegExp('\\s+' + (district || '@@').replace(/^SPSR /, '') + '$', 'i'), ''));
-    name = clean(name).replace(/^[,.\-\s]+|[,\-\s]+$/g, '');
-    if (!name && !phones.length) return null;
-    if (!rank && !phones.length && !gno) return null;
-    return { rank: rank, gno: gno, name: name, cell: phones[0] || '', cell2: phones[1] || '', ps: ps, district: district, raw: s };
   }
 
   /** Split text into person records, carrying district headers down the list. */
   function parseText(text, opts) {
     opts = opts || {};
-    var lines = String(text || '').split(/\r?\n/);
+    var lines = String(text || '').split(/\r\n|[\r\n\u000b\u000c\u2028\u2029]/);
     var out = [], ctx = opts.district || '';
     var pending = null;
     lines.forEach(function (ln) {
       var s = clean(ln);
       if (!s) return;
       if (isHeader(s)) {
-        var d = findDistrict(s);
+        var d = findDistrict(s, true);
         if (d) ctx = d;
         // a continuation line such as "Guntur District" right after a person
         if (pending && !pending.district && d) pending.district = d;
         return;
       }
-      var r = parseLine(s, ctx);
-      if (r) { r.line = out.length + 1; out.push(r); pending = r; }
+      parseLineAll(s, ctx).forEach(function (r) { r.line = out.length + 1; out.push(r); pending = r; });
     });
     return out;
   }
@@ -158,16 +335,16 @@ var BBParser = (function () {
     return records;
   }
 
-  /** Lines out of an Excel/CSV row array: joins the cells of each row. */
+  /** Lines out of an Excel/CSV row array: one row = one line, cells kept apart with " | ". */
   function rowsToText(rows) {
     return rows.map(function (row) {
       var cells = row.map(clean).filter(Boolean);
       if (cells.length > 1 && /^\d{1,4}[.)]?$/.test(cells[0])) cells.shift(); // S.No
-      return cells.join(' ');
+      return cells.join(' | ');
     }).join('\n');
   }
 
-  return { parseLine: parseLine, parseText: parseText, validate: validate, format: format, rowsToText: rowsToText,
-    normRank: normRank, findDistrict: findDistrict, fixPs: fixPs, OFFICER: OFFICER, DISTRICTS: DISTRICTS };
+  return { parseLine: parseLine, parseLineAll: parseLineAll, parseText: parseText, validate: validate, format: format, rowsToText: rowsToText,
+    normRank: normRank, findDistrict: findDistrict, placeDistrict: placeDistrict, fixPs: fixPs, OFFICER: OFFICER, DISTRICTS: DISTRICTS, PLACES: PLACES };
 })();
 if (typeof module !== 'undefined') module.exports = BBParser;
