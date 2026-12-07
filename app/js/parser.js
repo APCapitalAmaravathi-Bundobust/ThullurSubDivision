@@ -48,6 +48,10 @@ var BBParser = (function () {
     [/\s+,/g, ','], [/,(?=\S)/g, ', ']];
   var UNIT_RE = /\b(?:PS|UPS|P\.S|Police\s+Station|Town|Rural|Urban|Circle|SDPO|CCS|DAR|SB|DSB|DCRB|IT\s?Core|Traffic|Range|APSP|Bn|Battalion|Mahila|Women\s+PS|Control\s+Room|HQ|Head\s?Quarters|Office|Unit|SEB|Spl\.?\s?Branch|Special\s+Branch)\b/i;
 
+  // status and duty words of a station roll ("DO/Attachment", "Nature of Duty") — only used when the roll has those columns
+  var STATUS = /^(?:D\.?\s?O\.?|Do|D\s?\/\s?Duty|O\.?D\.?|OD\s?Duty|Attach(?:ment|ed)?|Deputation|Dep\.?|Leave|L\.?R\.?|Spl\.?\s?Duty)$/i;
+  var STATUS_TAIL = /\s+(?:D\.?O\.?|D\s?\/\s?Duty)$/;
+  var DUTY_TAIL = /\s+(?:SHO|SI|ASI|CL|SW|GD|Writer|Station\s+Writer|Crime\s+Writer|Computer|CCTNS|Sentry|Night\s+Sentry|Day\s+Sentry|Court|Regular\s+Court|Sessions\s+Court|Court\s+Duty|General\s+Duty|Reception|Receptionist|Air\s?force|Rally|Dial\s?100|Dail\s?100|SI\s+Assistant|Assistant|Driver|Gunman|PSO|Beat|Patrol|Process|Summons|Warrants?|Malkhana|Guard|Escort|Hyd|CM\s+House|Bandobust|Blue\s?Colts?|Mahila|Night\s+Duty|Day\s+Duty|Station\s+Duty|Spl\.?\s+Party|Leave|OD)\b.*$/i;
   var PROSE = /\b(?:you|your|hereby|directed|instructed|instructions|proceed|report(?:ed)?|duties|kindly|please|as per|further|ordered|copy to|submitted|informed)\b/i;
   function clean(s) {
     return String(s == null ? '' : s).replace(/[ \t]/g, ' ').replace(/["“”]/g, '').replace(/[¦｜]/g, '|').replace(/\s+/g, ' ').trim();
@@ -172,7 +176,7 @@ var BBParser = (function () {
       var words = f.split(' '), text = [];
       var flush = function () { if (text.length) { out.push({ t: 'text', v: text.join(' ') }); text = []; } };
       words.forEach(function (w, wi) {
-        var digits = w.replace(/^\+?91[-]?(?=\d{10}$)/, '').replace(/[.,:;)(-]+$/, '').replace(/^[(]/, '');
+        var digits = w.replace(/^\+?91[-]?(?=\d{10}$)/, '').replace(/[.,:;)(_-]+$/, '').replace(/^[(]/, '');
         if (/^\d+$/.test(digits)) {
           flush();
           if (digits.length >= 7) {
@@ -204,8 +208,9 @@ var BBParser = (function () {
   }
 
   /** A group of pieces (one person) -> record. */
-  function build(ps, ctxDistrict, raw, ctxUnit) {
+  function build(ps, ctxDistrict, raw, ctxUnit, tb) {
     var r = { rank: '', gno: '', name: '', cell: '', cell2: '', ps: '', district: '', unit: ctxUnit || '', raw: raw };
+    tb = tb || {};
     var nums = [], texts = [], phones = [], rankAt = -1;
     ps.forEach(function (p, i) {
       if (p.t === 'phone') phones.push(p.v);
@@ -223,6 +228,16 @@ var BBParser = (function () {
     // district written as its own piece ("Prakasam District", "Bapalta")
     var rest = [];
     texts = texts.filter(function (t) { return !/^(?:no|without|nil)\s+(?:cell|phone|mobile|contact)\b/i.test(t) && !/^(?:nil|na|n\/a|-+)$/i.test(t); });
+    // station roll with "Nature of Duty" and "DO/Attachment" columns: the duty is not his name or place
+    if (tb.duty) {
+      texts = texts.map(function (t) { return t.replace(STATUS_TAIL, '').trim(); }).filter(function (t) { return t && !STATUS.test(t); });
+      var firstName = -1;
+      texts.forEach(function (t, i) { if (firstName < 0 && /[A-Za-z]{3}/.test(t) && !placeScore(t) && !findDistrict(t, true)) firstName = i; });
+      texts = texts.map(function (t, i) {
+        if (i === firstName) return t.replace(DUTY_TAIL, '').trim() || t;
+        return placeScore(t) || findDistrict(t, true) ? t : ''; // other cells = duty -> dropped
+      }).filter(Boolean);
+    }
     texts.forEach(function (t) {
       var d = findDistrict(t, true);
       var bare = t.replace(/\bDist(?:rict|\.)?\b\.?/gi, '').replace(/\bSPSR\b/gi, '').trim();
@@ -247,7 +262,8 @@ var BBParser = (function () {
       var cut = fixPs(place.replace(new RegExp(',?\\s*(?:SPSR\\s+)?' + dn + '\\s+Dist(?:rict|\\.)?\\.?', 'i'), ''));
       place = /^\(.*\)$/.test(cut) ? dn + ' District ' + cut : cut; // "Guntur District (L&O)" stays whole
     }
-    r.ps = place;
+    r.ps = place || tb.ps || '';
+    if (!place && tb.ps && !r.district) r.district = tb.district || '';
     if (!r.name && !r.cell) return null;
     if (!r.rank && !r.cell) return null; // abstract rows such as "GRAND TOTAL | 23 | 4 | 75"
     // a sentence (duty memo, instructions, covering letter) is not a man: no mobile and reads like prose
@@ -280,12 +296,12 @@ var BBParser = (function () {
     var recs = parseLineAll(raw, ctxDistrict);
     return recs[0] || null;
   }
-  function parseLineAll(raw, ctxDistrict, ctxUnit) {
+  function parseLineAll(raw, ctxDistrict, ctxUnit, tb) {
     var s = clean(raw);
     if (!s) return [];
     var groups = group(pieces(s));
     var out = [];
-    groups.forEach(function (g) { var r = build(g, ctxDistrict, groups.length > 1 ? g.map(function (p) { return p.v; }).join(' | ') : s, ctxUnit); if (r) out.push(r); });
+    groups.forEach(function (g) { var r = build(g, ctxDistrict, groups.length > 1 ? g.map(function (p) { return p.v; }).join(' | ') : s, ctxUnit, tb); if (r) out.push(r); });
     return out;
   }
 
@@ -311,7 +327,7 @@ var BBParser = (function () {
   }
   function ignorableHeader(h) {
     return /\|/.test(h) || /\(\s*\d+\s*\)$/.test(h) || h.split(' ').length > 7 ||
-      /^(?:abstract|grand|total|s\.?\s?no|sl\.?\s?no|bb\b|nominal\s+roll|officers\s+nominal|sub-divisional\s+police\s+officer|superintendent|inspector\s+general|signature|copy\s+to|note|date|venue|place|duty\s+memo|memo|proceedings|order|orders|reference|ref|sub|subject|to|from|annexure|enclosure)\b/i.test(h) ||
+      /^(?:abstract|grand|total|s\.?\s?no|sl\.?\s?no|bb\b|nominal\s+roll|officers\s+nominal|sub-divisional\s+police\s+officer|superintendent|inspector\s+general|signature|copy\s+to|note|date|venue|place|duty\s+memo|duty\s+pass(?:\s*-?\s*ports?|es)?|pass\s*-?\s*ports?|memo|proceedings|order|orders|reference|ref|sub|subject|to|from|annexure|enclosure)\b/i.test(h) ||
       /\b(?:nominal\s+roll|bandobust|scheme\s+of)\b/i.test(h);
   }
   function headerInfo(line) {
@@ -326,10 +342,59 @@ var BBParser = (function () {
   }
 
   /** Split text into person records, carrying district and unit headings down the list. */
+  /* ---- one station's roll photographed as a table ----
+   * "Nominal Roll of Tadikonda PS" title -> PS of every man; "Nature of Duty" / "DO/Attachment" columns are dropped.
+   * Photo OCR can give one cell per line (row after row) or one column after another; both are put back into rows. */
+  var RANK_CELL = /^(?:\d{1,3}[.):]?\s+)?([A-Za-z.]{2,7})\s*[.\-:/]?\s*(\d{1,6})[._]?$/;
+  var PHONE_CELL = /^(?:(?:D\.?\s?O\.?|Do|D\s?\/\s?Duty|O\.?D\.?)\s+)?(?:\+?91[-\s]?)?([6-9]\d{9})(?:\s+(?:D\.?\s?O\.?|Do))?\.?$/i;
+  var SNO_CELL = /^\d{1,3}\s?[.):]?$/;
+  var HEAD_CELL = /^(?:s\.?\s?no\.?|sl\.?\s?no\.?|\.|rank|rank\s*&|rank\s*&\s*gen\.?\s*no\.?|gen\.?\s*no\.?|name(?:\s+of)?|name\s+of\s+police|police\s+personnel|personnel|nature\s+of|duty|nature\s+of\s+duty|do\s*\/\s*att\w*|att\w*|chment|contact(?:\s+no\.?)?|mobile(?:\s+no\.?)?|cell(?:\s+no\.?)?|phone(?:\s+no\.?)?|remarks?)$/i;
+  function tableInfo(lines) {
+    var all = lines.map(clean).filter(Boolean), txt = all.join('\n');
+    var tb = { duty: /nature\s+of\s*\n?\s*duty|\bDO\s*\/\s*Atta|attachment/i.test(txt) };
+    var title = txt.match(/nominal\s+roll\s+of\s+(?:the\s+)?([A-Za-z.\- ]{3,40}?\s(?:PS|UPS|P\.S\.?|Police\s+Station|Circle|Sub-?Division))\b/i);
+    if (title) { tb.ps = fixPs(title[1].replace(/Police\s+Station/i, 'PS')); tb.district = placeDistrict(tb.ps) || ''; }
+    if (!tb.duty && !tb.ps) return tb;
+    var isRank = function (l) { var m = l.match(RANK_CELL); return m && rankOf(m[1], true) ? m : null; };
+    var rankIdx = [], phoneIdx = [];
+    all.forEach(function (l, i) { if (isRank(l)) rankIdx.push(i); if (PHONE_CELL.test(l)) phoneIdx.push(i); });
+    if (rankIdx.length < 3 || phoneIdx.length < 3) return tb; // rows already whole
+    var run = 1, best = 1;
+    for (var k = 1; k < rankIdx.length; k++) { run = rankIdx[k] === rankIdx[k - 1] + 1 ? run + 1 : 1; if (run > best) best = run; }
+    var rows = [];
+    var phoneOf = function (l) { return l.match(PHONE_CELL)[1]; };
+    var skip = function (l) { return SNO_CELL.test(l) || HEAD_CELL.test(l.replace(/[.:]+$/, '')) || STATUS.test(l) || /nominal\s+roll|as\s+on/i.test(l); };
+    if (best >= 3) {
+      // one column after another: ranks, then names, then duty..., then phones
+      var ranks = rankIdx.map(function (i) { return all[i]; }), phones = phoneIdx.map(function (i) { return phoneOf(all[i]); });
+      var lastRank = rankIdx[rankIdx.length - 1], names = [];
+      for (var j = lastRank + 1; j < all.length && names.length < ranks.length; j++) {
+        var l = all[j]; if (skip(l) || isRank(l) || PHONE_CELL.test(l)) continue; names.push(l);
+      }
+      for (var n = 0; n < ranks.length; n++) rows.push([ranks[n].replace(/^\d{1,3}[.):]?\s+/, ''), names[n] || '', phones[n] || ''].join(' | '));
+    } else {
+      // one cell per line, row after row: a rank cell starts a man, his phone ends him
+      var cur = null;
+      all.forEach(function (l) {
+        if (isRank(l)) { if (cur) rows.push(cur.join(' | ')); cur = [l.replace(/^\d{1,3}[.):]?\s+/, '')]; return; }
+        if (!cur) return;
+        if (PHONE_CELL.test(l)) { cur.push(phoneOf(l)); rows.push(cur.join(' | ')); cur = null; return; }
+        if (!SNO_CELL.test(l) && !STATUS.test(l)) cur.push(l);
+      });
+      if (cur) rows.push(cur.join(' | '));
+    }
+    tb.lines = rows;
+    return tb;
+  }
+  var PHONE_LABEL = /^(?:ph(?:one)?|cell|mobile|mob|contact|cug|no)\.?\s*(?:no\.?)?\s*:?\s*$/i;
+  /** A saved unit that is really a document heading ("Duty Memo", "Duty Pass Port"). */
+  function badUnit(u) { var h = clean(u).replace(/^[\s.,:;\-*#]+|[\s.,:;\-*]+$/g, ''); return !!h && ignorableHeader(h); }
   function parseText(text, opts) {
     opts = opts || {};
     var lines = String(text || '').split(/\r\n|[\r\n\u000b\u000c\u2028\u2029]/);
     var out = [], ctx = opts.district || '', unit = opts.unit || '';
+    var tb = tableInfo(lines);
+    if (tb.lines) lines = tb.lines;
     var pending = null;
     lines.forEach(function (ln) {
       var s = clean(ln);
@@ -344,7 +409,13 @@ var BBParser = (function () {
         if (pending && !pending.district && hi.district) pending.district = hi.district;
         return;
       }
-      parseLineAll(s, ctx, unit).forEach(function (r) { r.line = out.length + 1; out.push(r); pending = r; });
+      parseLineAll(s, ctx, unit, tb).forEach(function (r) {
+        // "Ph: 9440901949." on its own line = phone of the man on the line above
+        if (pending && !pending.cell && r.cell && !r.rank && !r.gno && !r.ps && (!r.name || PHONE_LABEL.test(r.name))) {
+          pending.cell = r.cell; if (r.cell2) pending.cell2 = r.cell2; pending.raw += ' ' + r.raw; return;
+        }
+        r.line = out.length + 1; out.push(r); pending = r;
+      });
     });
     return out;
   }
@@ -392,6 +463,6 @@ var BBParser = (function () {
 
   return { parseLine: parseLine, parseLineAll: parseLineAll, parseText: parseText, validate: validate, format: format, rowsToText: rowsToText,
     normRank: normRank, findDistrict: findDistrict, placeDistrict: placeDistrict, fixPs: fixPs, unitName: unitName, osa: osa,
-    OFFICER: OFFICER, DISTRICTS: DISTRICTS, PLACES: PLACES };
+    badUnit: badUnit, OFFICER: OFFICER, DISTRICTS: DISTRICTS, PLACES: PLACES };
 })();
 if (typeof module !== 'undefined') module.exports = BBParser;

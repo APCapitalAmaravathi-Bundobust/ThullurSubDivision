@@ -87,6 +87,11 @@ const demoActions = {
     const ids = new Set(d.ids), ch = db.personnel.filter(p => p.eventId === d.eventId && ids.has(p.id));
     ch.forEach(p => Object.assign(p, d.patch)); demoLearn(db, ch, 3); demoSave(db); return { updated: ch.length };
   },
+  editPerson(d, me, db) { return demoActions.updatePeople({ eventId: d.eventId, ids: [d.id], patch: d.patch }, me, db); },
+  deletePeople(d, me, db) {
+    const ids = new Set(d.ids), n = db.personnel.length;
+    db.personnel = db.personnel.filter(p => !(p.eventId === d.eventId && ids.has(p.id))); demoSave(db); return { removed: n - db.personnel.length };
+  },
   getMaster(d, me, db) { return { places: db.places || [], posts: db.posts || [], people: db.people || [], cugPrefixes: db.settings.cugPrefixes || '' }; },
   savePlace(d, me, db) {
     db.places = db.places || [];

@@ -50,25 +50,38 @@ export function matrixBlocks(m, title, sub) {
     { table: { head: ['District / Rank', ...m.cols, 'Total'], rows: [...m.rows.map(r => [r.district, ...m.cols.map(c => r.n[c] || 0), r.total]), ['Total', ...m.cols.map(c => m.tot[c]), m.all]], bold: [m.rows.length] } }];
 }
 
+async function download(blocks, name, landscape, sign) {
+  try { await saveDocx(sign ? [...blocks, { sign }] : blocks, name, { landscape }); toast('Word file downloaded'); }
+  catch (e) { toast('Download కాలేదు: ' + e.message, 'error'); }
+}
+const tableBlock = m => ({ table: { head: ['District / Rank', ...m.cols, 'Total'], rows: [...m.rows.map(x => [x.district, ...m.cols.map(c => x.n[c] || 0), x.total]), ['Total', ...m.cols.map(c => m.tot[c]), m.all]], bold: [m.rows.length] } });
+
+/** Sheet with the men of one cell / total: small counts table, numbered list, "Download Word". */
+export function openList(list, t, { home = '', title = 'NOMINAL ROLL', sub = '', sign = null } = {}) {
+  list = list.filter(p => !p.hiddenRow);
+  const sm = buildMatrix(list, home), many = sm.cols.length > 1 || sm.rows.length > 1;
+  sheet(`<h2 class="h-md">${esc(t)} <span class="muted">(${list.length})</span></h2>
+    ${many ? matrixHtml(sm).replace(/data-mx=/g, 'data-x=') : ''}
+    <div class="mx-list">${list.slice(0, 400).map((p, i) => `<div class="f-man"><span class="f-no">${i + 1}.</span><span class="grow">${esc(rollLine(p, home))}</span></div>`).join('')}
+    ${list.length > 400 ? `<p class="muted small center">${list.length - 400} more in the Word file</p>` : ''}</div>
+    <div class="btn-row"><button class="btn outline grow" data-close>Close</button><button class="btn primary grow" data-word ${list.length ? '' : 'disabled'}>Download Word</button></div>`, el => {
+    el.querySelector('[data-word]').onclick = () => download([{ h: title, size: 28, before: 0 }, ...(sub ? [{ h: sub, size: 22, before: 0 }] : []), { h: t.toUpperCase(), size: 24 },
+      ...(many ? [tableBlock(sm)] : []), ...listBlocks(list, home)], `${fileSafe(t)}.docx`, false, sign);
+  });
+}
+
 /** Wire clicks inside `root` (anything with data-mx) and the "Download Word" button (data-mxdoc). */
-export function bindMatrix(root, people, { home = '', title = 'NOMINAL ROLL', sub = '', sign = null } = {}) {
+export function bindMatrix(root, people, opts = {}) {
+  const { home = '', title = 'NOMINAL ROLL', sub = '', sign = null } = opts;
   const m = buildMatrix(people, home);
-  const download = async (blocks, name, landscape) => { try { await saveDocx(sign ? [...blocks, { sign }] : blocks, name, { landscape }); toast('Word file downloaded'); } catch (e) { toast('Download కాలేదు: ' + e.message, 'error'); } };
   root.querySelectorAll('[data-mxdoc]').forEach(btn => btn.onclick = () =>
-    download(matrixBlocks(m, title + ' — DISTRICT WISE RANK WISE', sub), `Counts_District_Rank_${fileSafe(sub || title)}.docx`, m.cols.length > 8));
+    download(matrixBlocks(m, title + ' — DISTRICT WISE RANK WISE', sub), `Counts_District_Rank_${fileSafe(sub || title)}.docx`, m.cols.length > 8, sign));
   root.querySelectorAll('[data-mx]').forEach(btn => btn.onclick = e => {
     e.stopPropagation();
-    const [d, r] = btn.dataset.mx.split('|'), list = pick(people, d, r), t = titleOf(d, r);
-    const sm = buildMatrix(list, home);
-    sheet(`<h2 class="h-md">${esc(t)} <span class="muted">(${list.length})</span></h2>
-      ${sm.cols.length > 1 || sm.rows.length > 1 ? matrixHtml(sm).replace(/data-mx=/g, 'data-x=') : ''}
-      <div class="mx-list">${list.slice(0, 400).map((p, i) => `<div class="f-man"><span class="f-no">${i + 1}.</span><span class="grow">${esc(rollLine(p, home))}</span></div>`).join('')}
-      ${list.length > 400 ? `<p class="muted small center">${list.length - 400} more in the Word file</p>` : ''}</div>
-      <div class="btn-row"><button class="btn outline grow" data-close>Close</button><button class="btn primary grow" data-word>Download Word</button></div>`, el => {
-      el.querySelector('[data-word]').onclick = () => download([{ h: title, size: 28, before: 0 }, ...(sub ? [{ h: sub, size: 22, before: 0 }] : []), { h: t.toUpperCase(), size: 24 },
-        ...(sm.rows.length > 1 || sm.cols.length > 1 ? [{ table: { head: ['District / Rank', ...sm.cols, 'Total'], rows: [...sm.rows.map(x => [x.district, ...sm.cols.map(c => x.n[c] || 0), x.total]), ['Total', ...sm.cols.map(c => sm.tot[c]), sm.all]], bold: [sm.rows.length] } }] : []),
-        ...listBlocks(list, home)], `${fileSafe(t)}.docx`, false);
-    });
+    const [d, r] = btn.dataset.mx.split('|');
+    openList(pick(people, d, r), titleOf(d, r), opts);
   });
   return m;
 }
+
+export { download as saveWord, fileSafe };

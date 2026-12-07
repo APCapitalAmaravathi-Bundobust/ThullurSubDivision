@@ -16,7 +16,7 @@ export const fmtDate = d => d ? d.split('-').reverse().join('.') : '';
  * the fresh copy is fetched behind it and the screen redraws only if something changed. */
 const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1, getMaster: 1, getEvent: 1, getDraft: 1, suggestDrafts: 1, getDutyView: 1 };
 const WRITES = { createEvent: ['listEvents'], saveRoll: ['getRoll', 'listEvents', 'getMaster'], saveSettings: ['getSettings', 'getMaster'], setUser: ['listUsers'],
-  addUser: ['listUsers'], updatePeople: ['getRoll', 'getMaster', 'getDutyView'], savePlace: ['getMaster'], savePost: ['getMaster'], importMaster: ['getMaster'],
+  addUser: ['listUsers'], updatePeople: ['getRoll', 'getMaster', 'getDutyView'], editPerson: ['getRoll', 'getMaster', 'getDutyView', 'listEvents'], deletePeople: ['getRoll', 'getDutyView', 'listEvents'], savePlace: ['getMaster'], savePost: ['getMaster'], importMaster: ['getMaster'],
   updateEvent: ['getEvent', 'listEvents', 'getDutyView'], saveRadio: ['getEvent', 'listEvents'], deleteRadio: ['getEvent'], saveDraft: ['getEvent', 'listEvents', 'suggestDrafts', 'getDutyView'],
   copyDraft: ['getEvent', 'listEvents', 'getDutyView'], setActiveDraft: ['getEvent', 'listEvents', 'getDutyView'], savePassText: ['getEvent', 'getSettings'],
   publishDuty: ['getEvent', 'listEvents'], unpublishDuty: ['getEvent', 'listEvents'] };
@@ -24,25 +24,31 @@ const mem = {};
 const ckey = (a, d) => 'bb_c_' + (state.user?.email || '') + '_' + a + '_' + JSON.stringify(d || {});
 const cget = k => { if (k in mem) return mem[k]; try { const v = localStorage.getItem(k); return v ? (mem[k] = JSON.parse(v)) : undefined; } catch { return undefined; } };
 const cset = (k, v) => { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full: memory copy is enough */ } };
+const inflight = {};
+let gen = 0;
 export function dropCache(prefixActions) {
   const pre = prefixActions.map(a => 'bb_c_' + (state.user?.email || '') + '_' + a + '_');
   Object.keys(mem).forEach(k => pre.some(p => k.startsWith(p)) && delete mem[k]);
   try { Object.keys(localStorage).forEach(k => pre.some(p => k.startsWith(p)) && localStorage.removeItem(k)); } catch {}
+  // a read that started before this write would bring back old data: forget it
+  Object.keys(inflight).forEach(k => pre.some(p => k.startsWith(p)) && delete inflight[k]);
+  gen++;
 }
 export function clearAllCache() {
   Object.keys(mem).forEach(k => delete mem[k]);
   try { Object.keys(localStorage).filter(k => k.startsWith('bb_c_')).forEach(k => localStorage.removeItem(k)); } catch {}
 }
-const inflight = {};
 function refresh(action, data, k) {
   if (inflight[k]) return inflight[k];
-  inflight[k] = api(action, data, state.token).then(v => {
+  const g = gen;
+  const pr = inflight[k] = api(action, data, state.token).then(v => {
+    if (g !== gen && inflight[k] !== pr) return v; // started before a write; a fresh read is on its way
     const changed = JSON.stringify(v) !== JSON.stringify(cget(k));
     cset(k, v);
     if (changed) window.dispatchEvent(new CustomEvent('bb:fresh', { detail: { action } }));
     return v;
-  }).finally(() => delete inflight[k]);
-  return inflight[k];
+  }).finally(() => { if (inflight[k] === pr) delete inflight[k]; });
+  return pr;
 }
 
 export async function call(action, data) {

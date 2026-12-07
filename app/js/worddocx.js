@@ -8,9 +8,11 @@ const para = (t, { b = false, sz = 22, jc = 'both', before = 0, after = 60, keep
 const BORD = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('') + '</w:tblBorders>';
 
 function table(t, width) {
-  const n = t.head.length, first = Math.min(3000, Math.round(width * 0.24)), rest = Math.floor((width - first) / Math.max(1, n - 1));
-  const w = [first, ...Array(n - 1).fill(rest)];
-  const cell = (v, i, b, fill) => `<w:tc><w:tcPr><w:tcW w:w="${w[i]}" w:type="dxa"/>${fill ? '<w:shd w:val="clear" w:color="auto" w:fill="E8ECF4"/>' : ''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="30" w:after="30"/><w:jc w:val="${i ? 'center' : 'left'}"/></w:pPr>${run(v, b, 20)}</w:p></w:tc>`;
+  // optional narrow S.No column before the wide name column
+  const sno = t.sno ? 600 : 0, n = t.head.length - (t.sno ? 1 : 0), first = Math.min(3000, Math.round((width - sno) * 0.26)), rest = Math.floor((width - sno - first) / Math.max(1, n - 1));
+  const w = [...(t.sno ? [sno] : []), first, ...Array(n - 1).fill(rest)];
+  const left = t.sno ? 1 : 0;
+  const cell = (v, i, b, fill) => `<w:tc><w:tcPr><w:tcW w:w="${w[i]}" w:type="dxa"/>${fill ? '<w:shd w:val="clear" w:color="auto" w:fill="E8ECF4"/>' : ''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="30" w:after="30"/><w:jc w:val="${i === left ? 'left' : 'center'}"/></w:pPr>${run(v, b, 20)}</w:p></w:tc>`;
   const tr = (cells, b, fill, head) => `<w:tr><w:trPr><w:cantSplit/>${head ? '<w:tblHeader/>' : ''}</w:trPr>${cells.map((v, i) => cell(v, i, b, fill)).join('')}</w:tr>`;
   return `<w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${BORD}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>
     <w:tblGrid>${w.map(v => `<w:gridCol w:w="${v}"/>`).join('')}</w:tblGrid>${tr(t.head, true, true, true)}${t.rows.map((r, i) => tr(r, (t.bold || []).includes(i), (t.bold || []).includes(i))).join('')}</w:tbl>`;

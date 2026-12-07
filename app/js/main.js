@@ -24,6 +24,7 @@ const SCREENS = [login, pending, newEvent, upload, verify, force, radio, draftSc
 const root = document.getElementById('app');
 
 let routeNo = 0;
+let lastCtx = null;
 async function route(opts = {}) {
   const silent = opts.silent === true, no = ++routeNo;
   const hash = location.hash || '#/';
@@ -36,7 +37,9 @@ async function route(opts = {}) {
   const spin = silent ? 0 : setTimeout(() => { if (no === routeNo) root.innerHTML = '<div class="loading"><span class="spinner"></span></div>'; }, 180);
   const y = window.scrollY;
   try {
-    const ctx = { params: typeof params === 'object' ? params : {} };
+    // a quiet redraw of the same screen keeps its tab, filters and search
+    const ctx = silent && lastCtx && lastCtx.hash === hash ? lastCtx : { params: typeof params === 'object' ? params : {}, hash };
+    lastCtx = ctx;
     if (screen.load) await screen.load(ctx);
     clearTimeout(spin);
     if (no !== routeNo) return; // user already moved to another screen

@@ -16,11 +16,13 @@ export function unitLabel(p, home) {
 /** personnel (+ withheld counts for non Super Admin) -> enriched list in saved order. */
 export function enrich(personnel, hidden, settings) {
   const home = homeDistrict(settings);
-  const out = personnel.map((p, i) => ({ ...p, i, kind: isOfficer(p) ? 'officers' : 'staff', group: groupOf(p), tile: tileOf(p),
+  // a unit that is really a heading of the paper ("Duty Memo", "Duty Pass Port") counts as "not set" -> Set units fixes it
+  const fixUnit = p => p.unit && window.BBParser.badUnit(p.unit) ? { ...p, unit: '', badUnit: p.unit } : p;
+  const out = personnel.map(fixUnit).map((p, i) => ({ ...p, i, kind: isOfficer(p) ? 'officers' : 'staff', group: groupOf(p), tile: tileOf(p),
     dl: p.district || 'Not set', ul: unitLabel(p, home), placed: !!p.duty }));
   // withheld men: counted, never named (Operators / Admins)
   (hidden || []).forEach(h => { for (let k = 0; k < h.n; k++) {
-    const p = { rank: h.rank, district: h.district, unit: h.unit, hiddenRow: true };
+    const p = { rank: h.rank, district: h.district, unit: h.unit && window.BBParser.badUnit(h.unit) ? "" : h.unit, hiddenRow: true };
     out.push({ ...p, i: out.length, kind: isOfficer(p) ? 'officers' : 'staff', group: groupOf(p), tile: tileOf(p), dl: p.district || 'Not set', ul: unitLabel(p, home), placed: false });
   } });
   return { people: out, home };

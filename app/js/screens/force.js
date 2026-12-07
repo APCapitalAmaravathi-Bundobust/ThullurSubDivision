@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { enrich, tree, usedGroups, tiles, rollLine } from '../forcedata.js';
 import { GROUP } from '../ranks.js';
 import { FORCE_COLS } from '../radioparse.js';
-import { buildMatrix, matrixHtml, bindMatrix } from '../matrix.js';
+import { buildMatrix, matrixHtml, bindMatrix, openList, saveWord, fileSafe } from '../matrix.js';
 
 /* Expected (Radio Messages) vs Received (nominal roll), by district / unit row of the messages. */
 const RCOL = { DSP: 'dsp', CI: 'ci', RI: 'ci', WCI: 'ci', SI: 'si', RSI: 'si', WSI: 'si', ASI: 'asi', WASI: 'asi', HC: 'asi', WHC: 'asi', PC: 'pc', WPC: 'wpc', ARSI: 'ar', ARHC: 'ar', ARPC: 'ar', HG: 'hg', WHG: 'hg', 'Addl.SP': 'addlsp' };
@@ -83,7 +83,7 @@ function listHtml(ctx, kind) {
         for (const p of gr.men) {
           no++;
           if (shown++ >= ctx.shown) break;
-          html += `<div class="f-man ${p.placed ? 'placed' : ''}"><span class="f-no">${no}.</span><span class="grow">${esc(rollLine(p, ctx.home))}${isNew(p) ? ' <span class="badge bg-amber t-amber">NEW</span>' : ''}${p.withheld ? ' <span class="badge bg-red t-red">Withheld</span>' : ''}</span></div>`;
+          html += `<div class="f-man ${p.placed ? 'placed' : ''}${ctx.canEdit ? ' tap' : ''}"${ctx.canEdit ? ` data-man="${esc(p.id)}" role="button" tabindex="0"` : ''}><span class="f-no">${no}.</span><span class="grow">${esc(rollLine(p, ctx.home))}${isNew(p) ? ' <span class="badge bg-amber t-amber">NEW</span>' : ''}${p.withheld ? ' <span class="badge bg-red t-red">Withheld</span>' : ''}</span></div>`;
         }
       }
     }
@@ -108,7 +108,8 @@ function abstractHtml(ctx) {
     }));
     return `<h2 class="sec-h">${kind === 'officers' ? 'Officers' : 'Staff'}</h2><div class="tscroll"><table class="abs">
       <thead><tr><th>S.No</th><th class="l">District / Unit</th>${groups.map(g => `<th>${esc(g.label)}</th>`).join('')}<th>Total</th></tr></thead>
-      <tbody>${rows.join('')}<tr class="gt"><th colspan="2" class="l">GRAND TOTAL</th>${groups.map(g => `<th>${tot[g.key] || 0}</th>`).join('')}<th>${all}</th></tr></tbody></table></div>`;
+      <tbody>${rows.join('')}<tr class="gt"><th colspan="2" class="l">GRAND TOTAL</th>${groups.map(g => `<th>${tot[g.key] ? `<button class="cellbtn" data-cell="${kind}|||${g.key}">${tot[g.key]}</button>` : 0}</th>`).join('')}<th><button class="cellbtn b" data-cell="${kind}|||">${all}</button></th></tr></tbody></table></div>
+      <button class="btn outline" data-absdoc="${kind}">Download Word (${kind === 'officers' ? 'Officers' : 'Staff'} table)</button>`;
   };
   return list.length ? mx + one('officers') + one('staff') : '<p class="muted center">Nothing here</p>';
 }
@@ -121,6 +122,7 @@ const screen = {
     ctx.event = r.event;
     const e = enrich(r.personnel, r.hidden, state.settings);
     ctx.people = e.people; ctx.home = e.home;
+    ctx.canEdit = can('event.create');
     ctx.tab = ctx.tab || 'officers'; ctx.f = ctx.f || { q: '', district: '', unit: '', tile: '', group: '', status: '' }; ctx.shown = PAGE;
   },
   render(ctx) {
@@ -164,8 +166,12 @@ const screen = {
     });
     root.querySelectorAll('[data-cell]').forEach(b => b.onclick = () => {
       const [kind, district, unit, group] = b.dataset.cell.split('|');
-      ctx.f = { ...ctx.f, district, unit, group, tile: '' }; ctx.tab = kind; ctx.shown = PAGE; redraw(); toList();
+      const list = filtered(ctx).filter(p => p.kind === kind && (!district || p.dl === district) && (!unit || p.ul === unit) && (!group || p.group === group));
+      const t = [unit || (kind === 'officers' ? 'All Officers' : 'All Staff'), group ? GROUP[group]?.label || group : 'All ranks'].join(' — ');
+      openList(list, t, docOpts(ctx));
     });
+    root.querySelectorAll('[data-absdoc]').forEach(b => b.onclick = () => absWord(ctx, b.dataset.absdoc));
+    root.querySelectorAll('[data-man]').forEach(el => el.onclick = () => editMan(ctx, el.dataset.man, redraw));
     root.querySelectorAll('[data-f]').forEach(s => s.onchange = () => {
       ctx.f[s.dataset.f] = s.value; if (s.dataset.f === 'district') ctx.f.unit = ''; if (s.dataset.f === 'tile') ctx.f.group = '';
       ctx.shown = PAGE; redraw();
@@ -177,11 +183,7 @@ const screen = {
     root.querySelector('[data-clear]')?.addEventListener('click', () => { ctx.f = { q: '', district: '', unit: '', tile: '', group: '', status: '' }; redraw(); });
     const bindMore = () => root.querySelector('[data-more]')?.addEventListener('click', () => { ctx.shown += PAGE; redraw(); });
     bindMore();
-    if (ctx.tab === 'abstract') {
-      const s = state.settings, ev = ctx.event || {};
-      bindMatrix(root, filtered(ctx), { home: ctx.home, title: 'BB NOMINAL ROLL', sub: [ev.name, ev.venue, ev.eventDate && ev.eventDate.split('-').reverse().join('.')].filter(Boolean).join(', ').toUpperCase(),
-        sign: [s.officerName, (s.designation || '') + ',', String(s.unitName || '').replace(/^SDPO\s+/i, '') + ',', (s.district || '').replace(/\.?$/, '.')].filter(x => x && x !== ',' && x !== '.') });
-    }
+    if (ctx.tab === 'abstract') bindMatrix(root, filtered(ctx), docOpts(ctx));
     root.querySelector('[data-setunits]')?.addEventListener('click', () => setUnits(ctx, redraw));
     root.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => {
       const r = ctx.exp[+b.dataset.exp], cols = [...FORCE_COLS.filter(c => r.exp[c.key] || r.got[c.key]), ...(r.got.other ? [{ key: 'other', label: 'Others' }] : [])];
@@ -211,6 +213,56 @@ const screen = {
     };
   },
 };
+
+/* Word titles + signature used by every download on this screen. */
+function docOpts(ctx) {
+  const s = state.settings, ev = ctx.event || {};
+  return { home: ctx.home, title: 'BB NOMINAL ROLL', sub: [ev.name, ev.venue, ev.eventDate && ev.eventDate.split('-').reverse().join('.')].filter(Boolean).join(', ').toUpperCase(),
+    sign: [s.officerName, (s.designation || '') + ',', String(s.unitName || '').replace(/^SDPO\s+/i, '') + ',', (s.district || '').replace(/\.?$/, '.')].filter(x => x && x !== ',' && x !== '.') };
+}
+
+/** Unit-wise abstract (Officers or Staff) as a Word table, landscape when wide. */
+function absWord(ctx, kind) {
+  const list = filtered(ctx), trees = tree(list, kind, ctx.home), groups = usedGroups(list, kind), o = docOpts(ctx);
+  const tot = {}; let all = 0, n = 0;
+  const rows = trees.flatMap(d => d.units.map(u => { all += u.total; groups.forEach(g => { tot[g.key] = (tot[g.key] || 0) + (u.counts[g.key] || 0); });
+    return [++n, u.unit, ...groups.map(g => u.counts[g.key] || 0), u.total]; }));
+  rows.push(['', 'GRAND TOTAL', ...groups.map(g => tot[g.key] || 0), all]);
+  const name = kind === 'officers' ? 'OFFICERS' : 'STAFF';
+  saveWord([{ h: kind === 'officers' ? 'BB OFFICERS NOMINAL ROLL' : o.title, size: 28, before: 0 }, ...(o.sub ? [{ h: o.sub, size: 22, before: 0 }] : []), { h: name + ' — UNIT WISE ABSTRACT', size: 24 },
+    { table: { sno: true, head: ['S.No', 'District / Unit', ...groups.map(g => g.label), 'Total'], rows, bold: [rows.length - 1] } }],
+    `Abstract_${name}_${fileSafe(o.sub || 'BB')}.docx`, groups.length > 8, o.sign);
+}
+
+/* Edit / Remove one saved man (Admin & Super Admin). Not the same as Withhold. */
+const RANK_LIST = ['Addl.SP', 'DSP', 'CI', 'WCI', 'RI', 'SI', 'WSI', 'RSI', 'ARSI', 'ASI', 'WASI', 'HC', 'WHC', 'ARHC', 'PC', 'WPC', 'ARPC', 'HG', 'WHG'];
+function editMan(ctx, id, redraw) {
+  const p = ctx.people.find(x => x.id === id); if (!p) return;
+  const F = [['rank', 'Rank'], ['gno', 'Belt / G.No'], ['name', 'Name'], ['cell', 'Mobile'], ['ps', 'PS / Office'], ['district', 'District'], ['unit', 'Unit / Sub-Division']];
+  const units = uniq(ctx.people.map(x => x.unit).filter(Boolean)).sort();
+  sheet(`<h2 class="h-md">Edit staff</h2><p class="muted small">${esc(rollLine(p, ctx.home))}</p>
+    ${p.badUnit ? `<p class="small t-amber">Unit "${esc(p.badUnit)}" తప్పు (paper heading) — సరైన Unit ఇవ్వండి.</p>` : ''}
+    <datalist id="rk">${RANK_LIST.map(r => `<option value="${r}">`).join('')}</datalist><datalist id="un">${units.map(u => `<option value="${esc(u)}">`).join('')}</datalist>
+    <div class="form">${F.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(p[k] || '')}" ${k === 'rank' ? 'list="rk"' : k === 'unit' ? 'list="un"' : ''} ${k === 'cell' ? 'inputmode="numeric" maxlength="10"' : ''}></label>`).join('')}</div>
+    <div class="btn-row"><button class="btn outline t-red" data-rm>Remove</button><button class="btn outline" data-close>${L.cancel}</button><button class="btn primary grow" data-ok>${L.save}</button></div>`, (el, close) => {
+    el.querySelector('[data-ok]').onclick = async e => {
+      const b = e.currentTarget, patch = {};
+      F.forEach(([k]) => { const v = el.querySelector(`[data-k="${k}"]`).value.trim(); if (v !== String(k === 'unit' ? p.badUnit || p.unit || '' : p[k] || '')) patch[k] = v; });
+      if (!Object.keys(patch).length) { close(); return; }
+      if (patch.name === '') { toast('Name ఖాళీగా ఉండకూడదు', 'warn'); return; }
+      if (patch.cell && !/^[6-9]\d{9}$/.test(patch.cell)) { toast('Mobile 10 అంకెలు ఉండాలి', 'warn'); return; }
+      b.disabled = true; b.textContent = 'Saving…';
+      try { await call('editPerson', { eventId: ctx.params.id, id, patch }); close(); toast('Saved'); await screen.load(ctx); redraw(); }
+      catch { b.disabled = false; b.textContent = L.save; }
+    };
+    el.querySelector('[data-rm]').onclick = async e => {
+      if (!confirm(`Remove ${p.rank || ''} ${p.name} from this bandobust?`)) return;
+      const b = e.currentTarget; b.disabled = true;
+      try { await call('deletePeople', { eventId: ctx.params.id, ids: [id] }); close(); toast('Removed'); await screen.load(ctx); redraw(); }
+      catch { b.disabled = false; }
+    };
+  });
+}
 
 /* Units for men saved without one: one box per Police Station, filled from the Smart Master when it knows. */
 async function setUnits(ctx, redraw) {
