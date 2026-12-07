@@ -29,7 +29,7 @@ async function readDocx(buf) {
             .map(tc => Array.from(tc.children).filter(c => c.localName === 'p').map(text).filter(s => s.trim()));
           const people = cells.flat().filter(s => RANK_HINT.test(s)).length;
           if (people > 1) cells.flat().forEach(s => lines.push(s));      // a cell list of many men
-          else lines.push(cells.map(c => c.join(' ')).join(' '));          // one man per row
+          else lines.push(cells.map(c => c.join(' ')).join(' | '));        // one man per row, cells kept apart
         }
       } else if (el.children.length) walk(el);
     }
@@ -70,6 +70,31 @@ async function shrinkImage(file) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
   return blob.arrayBuffer();
+}
+
+/** Word (.docx) as ordered blocks for the Draft Scheme reader: { t:'p', text } / { t:'tbl', rows:[[cell…]] } (merged columns expanded). */
+export async function docxBlocks(file) {
+  await loadScript('vendor/jszip.min.js');
+  const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
+  const xml = await zip.file('word/document.xml').async('string');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const kids = (el, n) => Array.from(el.children).filter(c => c.localName === n);
+  const text = el => Array.from(el.getElementsByTagNameNS(W, 't')).map(t => t.textContent).join('');
+  const out = [];
+  const walk = node => {
+    for (const el of Array.from(node.children)) {
+      if (el.localName === 'p') out.push({ t: 'p', text: text(el) });
+      else if (el.localName === 'tbl') {
+        out.push({ t: 'tbl', rows: kids(el, 'tr').map(tr => kids(tr, 'tc').flatMap(tc => {
+          const span = +(tc.getElementsByTagNameNS(W, 'gridSpan')[0]?.getAttributeNS(W, 'val') || tc.getElementsByTagNameNS(W, 'gridSpan')[0]?.getAttribute('w:val') || 1);
+          return [kids(tc, 'p').map(text).join(' ').trim(), ...Array(Math.max(0, span - 1)).fill('')];
+        })) });
+      } else if (el.children.length && el.localName !== 'sectPr') walk(el);
+    }
+  };
+  walk(doc.getElementsByTagNameNS(W, 'body')[0]);
+  return out;
 }
 
 export function kindOf(name) {

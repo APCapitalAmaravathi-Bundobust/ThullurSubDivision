@@ -27,7 +27,7 @@ export default {
       const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
       try {
         const ev = await call('createEvent', Object.fromEntries(new FormData(f)));
-        toast(`${ev.name} created`); go(`#/event/${ev.id}/upload`);
+        toast(`${ev.name} created`); go(`#/event/${ev.id}`);
       } catch { btn.disabled = false; }
     };
   },

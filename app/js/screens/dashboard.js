@@ -13,7 +13,7 @@ function eventCard(e) {
   const mine = e.myWork?.saved || 0;
   const work = role !== 'superadmin' ? `<div class="mywork"><span class="lbl">${L.myWork}</span><span>${mine} records added by you</span></div>` : '';
   const cta = role !== 'superadmin'
-    ? `<div class="btn-row"><a class="btn gold grow nowrap" href="#/event/${e.id}/upload">${can('scheme.submit') ? 'Continue' : (FEATURES.deployment ? L.continueDeploy : 'Continue Nominal Roll')} ${icon('arrow', 16)}</a>
+    ? `<div class="btn-row"><a class="btn gold grow nowrap" href="#/event/${e.id}">${can('scheme.submit') ? 'Continue' : (FEATURES.deployment ? L.continueDeploy : 'Continue Nominal Roll')} ${icon('arrow', 16)}</a>
        ${can('scheme.submit') ? `<button class="btn outline" data-soon>${L.submitScheme}</button>` : ''}</div>` : '';
   return `<article class="card ev" data-open="${e.id}">
     <div class="ev-head"><div class="grow"><h3>${esc(e.name)}</h3><p class="muted">${esc(e.venue)} · ${fmtDate(e.eventDate)}</p></div><span class="badge ${tone}">${stage}</span></div>
@@ -66,7 +66,7 @@ export default {
     root.querySelector('[data-profile]').onclick = profileMenu;
     root.querySelector('[data-bell]').onclick = () => state.user.role === 'superadmin' && state.counts?.pendingUsers ? go('#/users') : toast('No new notifications');
     root.querySelectorAll('[data-soon]').forEach(b => b.onclick = e => { e.stopPropagation(); go('#/soon'); });
-    root.querySelectorAll('[data-open]').forEach(c => c.onclick = e => { if (e.target.closest('a,button')) return; const ev = state.events.find(x => x.id === c.dataset.open); go(isClosed(ev) ? '#/soon' : `#/event/${ev.id}/upload`); });
+    root.querySelectorAll('[data-open]').forEach(c => c.onclick = e => { if (e.target.closest('a,button')) return; const ev = state.events.find(x => x.id === c.dataset.open); go(`#/event/${ev.id}`); });
     clearInterval(timer);
     timer = setInterval(async () => {
       if (location.hash !== '#/' && location.hash !== '') return clearInterval(timer);

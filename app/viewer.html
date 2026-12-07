@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#172B4D">
+<title>Duty Search</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Telugu",sans-serif;background:#F4F6FA;color:#172B4D}
+  .vw-top{background:#172B4D;color:#fff;padding:16px 16px 18px;border-radius:0 0 22px 22px;position:sticky;top:0;z-index:2}
+  .vw-top .t{display:flex;flex-direction:column;gap:2px;margin-bottom:12px}.vw-top .t b{font-size:17px}.vw-top .t span{font-size:13px;color:#C9D3E6}
+  .vw-top .u{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:#D6B34A;font-weight:800;margin-bottom:4px}
+  .wrap{max-width:560px;margin:0 auto}
+  main{padding:12px 14px 40px}
+  .vw-q{border-color:transparent!important}
+  .ov{position:fixed;inset:0;background:rgba(10,20,40,.55);display:flex;align-items:flex-end;justify-content:center;z-index:9}
+  .ov .box{background:#fff;width:100%;max-width:560px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px 28px}
+  .ov .x{display:block;width:100%;margin-top:14px;min-height:46px;border:0;background:#172B4D;color:#fff;border-radius:12px;font-weight:700;font-size:15px}
+  .msg{text-align:center;color:#4A5875;padding:40px 16px}
+  .note{font-size:11.5px;color:#6B778C;text-align:center;margin-top:16px}
+</style>
+<style id="vwcss"></style>
+</head>
+<body>
+<div class="wrap">
+  <header class="vw-top"><div class="u" id="unit">Duty Search</div><div class="t" id="head"><b>Loading…</b></div><div id="ctl"></div></header>
+  <main><div class="vw-list" id="list"><p class="msg">Loading…</p></div><p class="note" id="note"></p></main>
+</div>
+<script type="module">
+import { VIEWER_CSS, prepare, headerHtml, controlsHtml, bind, esc } from './js/viewer-core.js';
+document.getElementById('vwcss').textContent = VIEWER_CSS;
+const KEY = 'bb_duty_view';
+const show = data => {
+  if (!data || !data.published) {
+    document.getElementById('head').innerHTML = '<b>Duty Search</b>';
+    document.getElementById('list').innerHTML = '<p class="msg">ప్రస్తుతం duty వివరాలు publish కాలేదు.<br>No bandobust is published right now.</p>';
+    return;
+  }
+  const v = prepare(data);
+  document.getElementById('unit').textContent = (data.unit && data.unit.name) || 'Duty Search';
+  document.getElementById('head').innerHTML = headerHtml(v);
+  document.getElementById('ctl').innerHTML = controlsHtml(v);
+  const root = document.body;
+  root.querySelector('.vw-list').innerHTML = '';
+  bind(root, v, html => {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="box">${html}<button class="x">Close</button></div>`;
+    ov.onclick = e => { if (e.target === ov || e.target.classList.contains('x')) ov.remove(); };
+    document.body.appendChild(ov);
+  });
+  document.getElementById('note').textContent = 'Updated ' + new Date(data.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+};
+let kept = null; try { kept = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
+if (kept) show(kept);
+fetch('duty.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+  if (!d) { if (!kept) show(null); return; }
+  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {}
+  if (!kept || kept.at !== d.at || kept.published !== d.published) show(d);
+}).catch(() => { if (!kept) document.getElementById('list').innerHTML = '<p class="msg">Network లేదు — signal వచ్చాక మళ్లీ తెరవండి.</p>'; });
+</script>
+</body>
+</html>

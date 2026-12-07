@@ -4,6 +4,7 @@ import { getDraft, saveDraft, revalidate, counts } from '../draft.js';
 import { fileToText, kindOf } from '../importers.js';
 import { icon } from '../icons.js';
 import { openCamera } from '../camera.js';
+import { liveBarHtml, bindLiveBar } from '../smart.js';
 
 const KIND_STYLE = { DOC: 'k-doc', XLS: 'k-xls', PDF: 'k-pdf', IMG: 'k-img', TXT: 'k-txt' };
 
@@ -43,7 +44,8 @@ const screen = {
         <div class="mini"><b>${c.all}</b><span>Total</span></div><div class="mini"><b class="t-green">${c.valid}</b><span>Valid</span></div>
         <div class="mini"><b class="t-red">${c.error + c.manual}</b><span>To fix</span></div><div class="mini"><b class="t-orange">${c.dup}</b><span>Duplicate</span></div>
       </div>
-      ${saved ? `<p class="muted small">${saved} already saved in this roll</p>` : ''}
+      ${liveBarHtml(d.records)}
+      ${saved ? `<a class="savedlink" href="#/event/${ctx.params.id}/force"><span>${saved} saved in this roll — View Force</span>${icon('arrow', 18)}</a>` : ''}
       <h2 class="sec-h">Uploaded files</h2>
       <div id="files">${d.files.length ? d.files.map(fileCard).join('') : '<p class="muted center small">No files yet</p>'}</div>
     </main>
@@ -69,6 +71,7 @@ const screen = {
         saveDraft(id); redraw();
       }
     };
+    bindLiveBar(root, d.records);
     root.querySelectorAll('[data-pick]').forEach(inp => inp.onchange = () => { handle([...inp.files]); inp.value = ''; });
     root.querySelector('[data-camera]').onclick = () => openCamera(files => handle(files), root.querySelector('[data-camera-fallback]'));
     root.querySelectorAll('[data-text]').forEach(b => b.onclick = () => {

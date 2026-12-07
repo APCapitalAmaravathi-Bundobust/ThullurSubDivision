@@ -12,8 +12,15 @@ import verify from './screens/verify.js';
 import settings from './screens/settings.js';
 import users from './screens/users.js';
 import soon from './screens/soon.js';
+import force from './screens/force.js';
+import master from './screens/master.js';
+import eventPlan from './screens/event.js';
+import radio from './screens/radio.js';
+import draftScr from './screens/draft.js';
+import passtext from './screens/passtext.js';
+import duty from './screens/duty.js';
 
-const SCREENS = [login, pending, newEvent, upload, verify, settings, users, soon, dashboard /* dashboard last = default */];
+const SCREENS = [login, pending, newEvent, upload, verify, force, radio, draftScr, passtext, duty, eventPlan, settings, master, users, soon, dashboard /* dashboard last = default */];
 const root = document.getElementById('app');
 
 let routeNo = 0;
@@ -44,7 +51,7 @@ let freshT;
 window.addEventListener('bb:fresh', () => {
   clearTimeout(freshT);
   freshT = setTimeout(() => {
-    const busy = document.querySelector('.sheet-wrap, .cam-wrap') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    const busy = document.querySelector('.sheet-wrap, .cam-wrap, form[data-dirty]') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
     if (!busy && state.user) route({ silent: true });
   }, 120);
 });

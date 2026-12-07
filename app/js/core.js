@@ -14,8 +14,12 @@ export const fmtDate = d => d ? d.split('-').reverse().join('.') : '';
 /* ---- fast screens: show the last copy at once, refresh from the server in the background ----
  * Read actions are kept on the phone. Opening a screen again shows the kept copy with no waiting;
  * the fresh copy is fetched behind it and the screen redraws only if something changed. */
-const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1 };
-const WRITES = { createEvent: ['listEvents'], saveRoll: ['getRoll', 'listEvents'], saveSettings: ['getSettings'], setUser: ['listUsers'] };
+const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1, getMaster: 1, getEvent: 1, getDraft: 1, suggestDrafts: 1, getDutyView: 1 };
+const WRITES = { createEvent: ['listEvents'], saveRoll: ['getRoll', 'listEvents', 'getMaster'], saveSettings: ['getSettings', 'getMaster'], setUser: ['listUsers'],
+  addUser: ['listUsers'], updatePeople: ['getRoll', 'getMaster', 'getDutyView'], savePlace: ['getMaster'], savePost: ['getMaster'], importMaster: ['getMaster'],
+  updateEvent: ['getEvent', 'listEvents', 'getDutyView'], saveRadio: ['getEvent', 'listEvents'], deleteRadio: ['getEvent'], saveDraft: ['getEvent', 'listEvents', 'suggestDrafts', 'getDutyView'],
+  copyDraft: ['getEvent', 'listEvents', 'getDutyView'], setActiveDraft: ['getEvent', 'listEvents', 'getDutyView'], savePassText: ['getEvent', 'getSettings'],
+  publishDuty: ['getEvent', 'listEvents'], unpublishDuty: ['getEvent', 'listEvents'] };
 const mem = {};
 const ckey = (a, d) => 'bb_c_' + (state.user?.email || '') + '_' + a + '_' + JSON.stringify(d || {});
 const cget = k => { if (k in mem) return mem[k]; try { const v = localStorage.getItem(k); return v ? (mem[k] = JSON.parse(v)) : undefined; } catch { return undefined; } };
@@ -54,6 +58,7 @@ export async function call(action, data) {
   } catch (e) { return handle(e); }
 }
 function handle(e) {
+  if (e.code === 'pending' && state.user) { clearAllCache(); try { localStorage.removeItem('bb_me'); } catch {} state.user.status = 'disabled'; go('#/pending'); throw e; }
   if (e.code === 'queued') { toast(HINT.offline, 'warn'); throw e; }
   if (e.code === 'auth') logout();
   if (e.code === 'forbidden') toast(HINT.noPerm, 'error'); else toast(e.message, 'error');
@@ -90,7 +95,7 @@ export function topBar({ title, sub, back }) {
 export function bottomNav(active, eventId) {
   const item = (key, label, ic, href) => `<a class="nav-item ${active === key ? 'on' : ''}" href="${href}" data-nav="${key}"><span class="pill">${icon(ic, 20)}</span>${label}</a>`;
   const ev = eventId || state.events.find(e => !['published', 'completed'].includes(e.status))?.id || '';
-  return `<nav class="bottom-nav">${item('events', 'Bandobust', 'calendar', '#/')}${item('roll', L.nominalRoll, 'users', ev ? `#/event/${ev}/upload` : '#/')}${item('sectors', L.sectors, 'layers', '#/soon')}${item('passes', L.dutyPasses, 'printer', '#/soon')}</nav>`;
+  return `<nav class="bottom-nav">${item('events', 'Bandobust', 'calendar', '#/')}${item('roll', L.nominalRoll, 'users', ev ? `#/event/${ev}/upload` : '#/')}${item('plan', 'Plan', 'list', ev ? `#/event/${ev}` : '#/')}${item('force', L.force, 'shield', ev ? `#/event/${ev}/force` : '#/')}${item('duty', 'Duty Search', 'search', ev ? `#/event/${ev}/duty` : '#/')}</nav>`;
 }
 export const roleBadge = role => `<span class="badge role-${role}">${esc(ROLES[role]?.label || role)}</span>`;
 
@@ -108,18 +113,19 @@ export async function startSession(token, opts = {}) {
   // app re-opened with the same sign-in: start at once from the kept profile, check it in the background
   let kept = null; try { kept = JSON.parse(localStorage.getItem('bb_me') || 'null'); } catch {}
   if (opts.fast && kept && kept.token === token) {
-    Object.assign(state, { user: kept.me.user, settings: kept.me.settings || {}, counts: kept.me.counts || {} });
+    Object.assign(state, { user: kept.me.user, settings: kept.me.settings || {}, counts: kept.me.counts || {}, github: !!kept.me.github });
     api('whoami', {}, token).then(me => {
       try { localStorage.setItem('bb_me', JSON.stringify({ token, me })); } catch {}
       const roleChanged = me.user.role !== state.user.role || me.user.status !== state.user.status;
-      Object.assign(state, { user: me.user, settings: me.settings || {}, counts: me.counts || {} });
+      Object.assign(state, { user: me.user, settings: me.settings || {}, counts: me.counts || {}, github: !!me.github });
+      if (me.user.status !== 'active') clearAllCache();
       if (roleChanged) go(me.user.status === 'active' ? '#/' : '#/pending');
     }).catch(e => { if (e.code === 'auth') logout(); });
     return;
   }
   const me = await call('whoami', {});
   try { localStorage.setItem('bb_me', JSON.stringify({ token, me })); } catch {}
-  state.user = me.user; state.settings = me.settings || {}; state.counts = me.counts || {};
+  state.user = me.user; state.settings = me.settings || {}; state.counts = me.counts || {}; state.github = !!me.github;
   try { localStorage.setItem('bb_session', JSON.stringify({ token, at: Date.now() })); localStorage.setItem('bb_unit', JSON.stringify({ unitName: state.settings.unitName, district: state.settings.district, logo: state.settings.logo })); } catch {}
   document.title = 'BB Scheme Builder';
   go(state.user.status === 'active' ? '#/' : '#/pending');
