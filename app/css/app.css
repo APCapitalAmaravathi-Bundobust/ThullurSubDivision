@@ -256,3 +256,9 @@ mark{background:#FFF0B8;border-radius:4px;padding:0 4px}
 .vw-ctl{display:flex;flex-direction:column}
 .spinner.sm{width:14px;height:14px;border-width:2px;display:inline-block;vertical-align:middle}
 .card.step{flex-direction:row;align-items:center;text-align:left;justify-content:flex-start}
+/* v1.2.1: District × Rank table */
+.mx table.abs th.sticky{position:sticky;left:0;background:#fff;z-index:1;box-shadow:1px 0 0 var(--line)}
+.mx table.abs thead th.sticky{background:var(--soft)}.mx table.abs tr.gt th.sticky{background:#FFF4D6}
+.cellbtn.h{text-decoration:none;color:var(--ink);font-weight:800}
+.mx-list{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;margin-top:10px}
+.sheet .mx{max-height:40vh;overflow:auto}

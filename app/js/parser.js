@@ -48,6 +48,7 @@ var BBParser = (function () {
     [/\s+,/g, ','], [/,(?=\S)/g, ', ']];
   var UNIT_RE = /\b(?:PS|UPS|P\.S|Police\s+Station|Town|Rural|Urban|Circle|SDPO|CCS|DAR|SB|DSB|DCRB|IT\s?Core|Traffic|Range|APSP|Bn|Battalion|Mahila|Women\s+PS|Control\s+Room|HQ|Head\s?Quarters|Office|Unit|SEB|Spl\.?\s?Branch|Special\s+Branch)\b/i;
 
+  var PROSE = /\b(?:you|your|hereby|directed|instructed|instructions|proceed|report(?:ed)?|duties|kindly|please|as per|further|ordered|copy to|submitted|informed)\b/i;
   function clean(s) {
     return String(s == null ? '' : s).replace(/[ \t]/g, ' ').replace(/["“”]/g, '').replace(/[¦｜]/g, '|').replace(/\s+/g, ' ').trim();
   }
@@ -239,7 +240,7 @@ var BBParser = (function () {
     if (best > -1 && !onlyPlace) { r.name = rest[best]; rest.splice(best, 1); }
     r.name = clean(r.name).replace(/^(?:Sri|Smt)\.?\s+/i, '').replace(/^[,.\-\s]+|[,\-\s]+$/g, '');
     var place = fixPs(rest.join(', '));
-    if (!r.rank && /\bSDPO\b|Sub-Divn/i.test(place)) r.rank = 'DSP';
+    if (!r.rank && r.cell && /\bSDPO\b|Sub-Divn/i.test(place)) r.rank = 'DSP';
     r.district = r.district || findDistrict(place, true) || placeDistrict(place) || ctxDistrict || '';
     if (r.district) {
       var dn = r.district.replace(/^SPSR /, '');
@@ -249,6 +250,8 @@ var BBParser = (function () {
     r.ps = place;
     if (!r.name && !r.cell) return null;
     if (!r.rank && !r.cell) return null; // abstract rows such as "GRAND TOTAL | 23 | 4 | 75"
+    // a sentence (duty memo, instructions, covering letter) is not a man: no mobile and reads like prose
+    if (!r.cell && (r.name.split(' ').length > 6 || PROSE.test(r.name + ' ' + r.ps))) return null;
     return r;
   }
 
@@ -308,7 +311,7 @@ var BBParser = (function () {
   }
   function ignorableHeader(h) {
     return /\|/.test(h) || /\(\s*\d+\s*\)$/.test(h) || h.split(' ').length > 7 ||
-      /^(?:abstract|grand|total|s\.?\s?no|sl\.?\s?no|bb\b|nominal\s+roll|officers\s+nominal|sub-divisional\s+police\s+officer|superintendent|inspector\s+general|signature|copy\s+to|note|date|venue|place)\b/i.test(h) ||
+      /^(?:abstract|grand|total|s\.?\s?no|sl\.?\s?no|bb\b|nominal\s+roll|officers\s+nominal|sub-divisional\s+police\s+officer|superintendent|inspector\s+general|signature|copy\s+to|note|date|venue|place|duty\s+memo|memo|proceedings|order|orders|reference|ref|sub|subject|to|from|annexure|enclosure)\b/i.test(h) ||
       /\b(?:nominal\s+roll|bandobust|scheme\s+of)\b/i.test(h);
   }
   function headerInfo(line) {

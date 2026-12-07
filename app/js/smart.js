@@ -65,7 +65,8 @@ export function liveCounts(records) {
 }
 
 /* Live count bar (Upload / Verify): counts before saving; tap for rank-wise and district-wise tables. */
-import { esc, sheet } from './core.js';
+import { esc, sheet, state } from './core.js';
+import { buildMatrix, matrixHtml, bindMatrix } from './matrix.js';
 export function liveBarHtml(records) {
   if (!records.length) return '';
   const c = liveCounts(records);
@@ -76,10 +77,12 @@ export function liveBarHtml(records) {
 export function bindLiveBar(root, records) {
   const bar = root.querySelector('[data-live]'); if (!bar) return;
   bar.onclick = () => {
-    const c = liveCounts(records);
-    const table = (title, obj) => `<h3 class="sec-h">${title}</h3><div class="tscroll"><table class="abs"><tbody>${Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><th class="l">${esc(k)}</th><td>${n}</td></tr>`).join('')}
-      <tr class="gt"><th class="l">Total</th><th>${records.length}</th></tr></tbody></table></div>`;
-    sheet(`<h2 class="h-md">Counts (not saved yet)</h2>${table('Rank-wise', c.rank)}${table('District-wise', c.dist)}
-      <div class="btn-row"><button class="btn primary grow" data-close>Close</button></div>`);
+    const home = window.BBParser.findDistrict(state.settings.district || '', true) || '';
+    const m = buildMatrix(records, home);
+    sheet(`<h2 class="h-md">Counts <span class="muted small">(not saved yet)</span></h2>
+      <p class="muted small">ఏ సంఖ్య నొక్కినా ఆ సిబ్బంది list వస్తుంది. జిల్లా పేరు = ఆ జిల్లా మొత్తం, Rank = ఆ rank మొత్తం.</p>
+      ${matrixHtml(m)}
+      <div class="btn-row"><button class="btn outline grow" data-close>Close</button><button class="btn primary grow" data-mxdoc>Download Word</button></div>`,
+    el => bindMatrix(el, records, { home, title: 'NOMINAL ROLL (NOT SAVED YET)', sub: '' }));
   };
 }

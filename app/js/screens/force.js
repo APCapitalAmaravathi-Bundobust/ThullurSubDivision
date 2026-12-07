@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { enrich, tree, usedGroups, tiles, rollLine } from '../forcedata.js';
 import { GROUP } from '../ranks.js';
 import { FORCE_COLS } from '../radioparse.js';
+import { buildMatrix, matrixHtml, bindMatrix } from '../matrix.js';
 
 /* Expected (Radio Messages) vs Received (nominal roll), by district / unit row of the messages. */
 const RCOL = { DSP: 'dsp', CI: 'ci', RI: 'ci', WCI: 'ci', SI: 'si', RSI: 'si', WSI: 'si', ASI: 'asi', WASI: 'asi', HC: 'asi', WHC: 'asi', PC: 'pc', WPC: 'wpc', ARSI: 'ar', ARHC: 'ar', ARPC: 'ar', HG: 'hg', WHG: 'hg', 'Addl.SP': 'addlsp' };
@@ -93,6 +94,8 @@ function listHtml(ctx, kind) {
 
 function abstractHtml(ctx) {
   const list = filtered(ctx);
+  const mx = `<h2 class="sec-h">District × Rank</h2><p class="muted small">ఏ సంఖ్య నొక్కినా ఆ సిబ్బంది list, Word download.</p>${matrixHtml(buildMatrix(list, ctx.home))}
+    <button class="btn outline" data-mxdoc>Download Word (this table)</button><h2 class="sec-h">Unit-wise abstract</h2>`;
   const one = kind => {
     const trees = tree(list, kind, ctx.home), groups = usedGroups(list, kind);
     if (!trees.length) return '';
@@ -107,7 +110,7 @@ function abstractHtml(ctx) {
       <thead><tr><th>S.No</th><th class="l">District / Unit</th>${groups.map(g => `<th>${esc(g.label)}</th>`).join('')}<th>Total</th></tr></thead>
       <tbody>${rows.join('')}<tr class="gt"><th colspan="2" class="l">GRAND TOTAL</th>${groups.map(g => `<th>${tot[g.key] || 0}</th>`).join('')}<th>${all}</th></tr></tbody></table></div>`;
   };
-  return (one('officers') + one('staff')) || '<p class="muted center">Nothing here</p>';
+  return list.length ? mx + one('officers') + one('staff') : '<p class="muted center">Nothing here</p>';
 }
 
 const screen = {
@@ -168,10 +171,17 @@ const screen = {
       ctx.shown = PAGE; redraw();
     });
     const q = root.querySelector('#fq'); let t;
-    q.oninput = () => { clearTimeout(t); t = setTimeout(() => { ctx.f.q = q.value; ctx.shown = PAGE; root.querySelector('#flist').innerHTML = ctx.tab === 'abstract' ? abstractHtml(ctx) : listHtml(ctx, ctx.tab); bindMore(); }, 200); };
+    q.oninput = () => { clearTimeout(t); t = setTimeout(() => { ctx.f.q = q.value; ctx.shown = PAGE;
+      if (ctx.tab === 'abstract') { redraw(); const n = root.querySelector('#fq'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); return; }
+      root.querySelector('#flist').innerHTML = listHtml(ctx, ctx.tab); bindMore(); }, 200); };
     root.querySelector('[data-clear]')?.addEventListener('click', () => { ctx.f = { q: '', district: '', unit: '', tile: '', group: '', status: '' }; redraw(); });
     const bindMore = () => root.querySelector('[data-more]')?.addEventListener('click', () => { ctx.shown += PAGE; redraw(); });
     bindMore();
+    if (ctx.tab === 'abstract') {
+      const s = state.settings, ev = ctx.event || {};
+      bindMatrix(root, filtered(ctx), { home: ctx.home, title: 'BB NOMINAL ROLL', sub: [ev.name, ev.venue, ev.eventDate && ev.eventDate.split('-').reverse().join('.')].filter(Boolean).join(', ').toUpperCase(),
+        sign: [s.officerName, (s.designation || '') + ',', String(s.unitName || '').replace(/^SDPO\s+/i, '') + ',', (s.district || '').replace(/\.?$/, '.')].filter(x => x && x !== ',' && x !== '.') });
+    }
     root.querySelector('[data-setunits]')?.addEventListener('click', () => setUnits(ctx, redraw));
     root.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => {
       const r = ctx.exp[+b.dataset.exp], cols = [...FORCE_COLS.filter(c => r.exp[c.key] || r.got[c.key]), ...(r.got.other ? [{ key: 'other', label: 'Others' }] : [])];
