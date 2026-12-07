@@ -3,7 +3,7 @@
  *  Most future changes happen only in this file.
  * ============================================================ */
 export const CONFIG = {
-  VERSION: '1.0.0',               // bump on every release; users see an "Update ready" bar
+  VERSION: '1.0.1',               // bump on every release; users see an "Update ready" bar
   // Apps Script web-app URL (Deploy > Web app > URL ending in /exec). Empty = demo mode.
   API_URL: 'https://script.google.com/macros/s/AKfycbzZn9Dq7Ee_SfZtvjci10LGL6GHuLYEiFOkJuYNzKwpk-krzni5e8ELf5FGuwU7850/exec',
   // Google Cloud OAuth Client ID (Web). Needed for Google Sign-in.

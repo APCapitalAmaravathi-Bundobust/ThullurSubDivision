@@ -1,7 +1,7 @@
 /* Offline cache. Change VERSION (same as js/config.js) on every release so phones pick up the update. */
-const VERSION = 'bb-1.0.0';
+const VERSION = 'bb-1.0.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
-  'js/parser.js', 'js/config.js', 'js/icons.js', 'js/api.js', 'js/core.js', 'js/draft.js', 'js/importers.js', 'js/main.js',
+  'js/parser.js', 'js/config.js', 'js/icons.js', 'js/api.js', 'js/core.js', 'js/draft.js', 'js/importers.js', 'js/camera.js', 'js/main.js',
   'js/screens/login.js', 'js/screens/pending.js', 'js/screens/dashboard.js', 'js/screens/newEvent.js', 'js/screens/upload.js',
   'js/screens/verify.js', 'js/screens/settings.js', 'js/screens/users.js', 'js/screens/soon.js'];
 const FONTS = ['fonts/inter-400.woff2','fonts/inter-600.woff2','fonts/inter-700.woff2','fonts/inter-800.woff2','fonts/telugu-400.woff2','fonts/telugu-600.woff2','fonts/telugu-700.woff2'];

@@ -3,6 +3,7 @@ import { state, esc, call, topBar, toast, sheet, bottomNav } from '../core.js';
 import { getDraft, saveDraft, revalidate, counts } from '../draft.js';
 import { fileToText, kindOf } from '../importers.js';
 import { icon } from '../icons.js';
+import { openCamera } from '../camera.js';
 
 const KIND_STYLE = { DOC: 'k-doc', XLS: 'k-xls', PDF: 'k-pdf', IMG: 'k-img', TXT: 'k-txt' };
 
@@ -29,7 +30,8 @@ const screen = {
     return `${topBar({ title: 'Nominal Roll Upload', sub: ctx.event?.name, back: '#/' })}
     <main class="page list">
       <div class="grid3">
-        <label class="tile dark">${icon('camera', 22, 'var(--navy)')}<span>Camera</span><input type="file" accept="image/*" capture="environment" hidden data-pick></label>
+        <button type="button" class="tile dark" data-camera>${icon('camera', 22, 'var(--navy)')}<span>Camera</span></button>
+        <input type="file" accept="image/*" capture="environment" hidden data-pick data-camera-fallback>
         <label class="tile">${icon('image', 22, 'var(--navy)')}<span>Gallery</span><input type="file" accept="image/*" multiple hidden data-pick></label>
         <label class="tile">${icon('file', 22, 'var(--navy)')}<span>Files</span><input type="file" accept=".doc,.docx,.xls,.xlsx,.csv,.pdf,.txt,.rtf" multiple hidden data-pick></label>
       </div>
@@ -66,6 +68,7 @@ const screen = {
       }
     };
     root.querySelectorAll('[data-pick]').forEach(inp => inp.onchange = () => { handle([...inp.files]); inp.value = ''; });
+    root.querySelector('[data-camera]').onclick = () => openCamera(files => handle(files), root.querySelector('[data-camera-fallback]'));
     root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
       d.files = d.files.filter(f => f.id !== b.dataset.del); d.records = d.records.filter(r => r.fileId !== b.dataset.del);
       revalidate(id); redraw();
