@@ -1,4 +1,4 @@
-import { L, HINT } from '../config.js';
+import { L, HINT, FEATURES } from '../config.js';
 import { state, esc, call, topBar, toast, sheet, bottomNav } from '../core.js';
 import { getDraft, saveDraft, revalidate, counts } from '../draft.js';
 import { fileToText, kindOf } from '../importers.js';
@@ -32,15 +32,18 @@ const screen = {
     const d = getDraft(ctx.params.id), c = counts(d), saved = (state.rolls[ctx.params.id] || []).length;
     return `${topBar({ title: 'Nominal Roll Upload', sub: ctx.event?.name, back: '#/' })}
     <main class="page list">
-      <div class="grid3">
+      ${FEATURES.ocr ? `<div class="grid3">
         <button type="button" class="tile dark" data-camera>${icon('camera', 22, 'var(--navy)')}<span>Camera</span></button>
         <input type="file" accept="image/*" capture="environment" hidden data-pick data-camera-fallback>
         <label class="tile">${icon('image', 22, 'var(--navy)')}<span>Gallery</span><input type="file" accept="image/*" multiple hidden data-pick></label>
         <label class="tile">${icon('file', 22, 'var(--navy)')}<span>Files</span><input type="file" accept=".doc,.docx,.xls,.xlsx,.csv,.pdf,.txt,.rtf" multiple hidden data-pick></label>
-      </div>
-      <button class="btn outline" data-paste>${icon('paste', 18)} Paste WhatsApp text</button>
-      <div class="chips"><span>DOC/DOCX</span><span>XLS/XLSX/CSV</span><span>PDF</span><span>JPG/PNG</span></div>
-      <p class="tip">${HINT.photoTip}</p>
+      </div>` : `<div class="grid2">
+        <label class="tile dark">${icon('file', 22, 'var(--navy)')}<span>Files</span><input type="file" accept=".doc,.docx,.xls,.xlsx,.csv,.pdf,.txt,.rtf" multiple hidden data-pick></label>
+        <button type="button" class="tile" data-paste>${icon('paste', 22, 'var(--navy)')}<span>Paste text</span></button>
+      </div>`}
+      ${FEATURES.ocr ? `<button class="btn outline" data-paste>${icon('paste', 18)} Paste WhatsApp text</button>` : ''}
+      <div class="chips"><span>DOC/DOCX</span><span>XLS/XLSX/CSV</span><span>PDF (text)</span>${FEATURES.ocr ? '<span>JPG/PNG</span>' : ''}</div>
+      <p class="tip">${FEATURES.ocr ? HINT.photoTip : HINT.lensTip}</p>
       <div class="grid4">
         <div class="mini"><b>${c.all}</b><span>Total</span></div><div class="mini"><b class="t-green">${c.valid}</b><span>Valid</span></div>
         <div class="mini"><b class="t-red">${c.error + c.manual}</b><span>To fix</span></div><div class="mini"><b class="t-orange">${c.dup}</b><span>Duplicate</span></div>
@@ -75,7 +78,7 @@ const screen = {
     };
     bindLiveBar(root, d.records);
     root.querySelectorAll('[data-pick]').forEach(inp => inp.onchange = () => { handle([...inp.files]); inp.value = ''; });
-    root.querySelector('[data-camera]').onclick = () => openCamera(files => handle(files), root.querySelector('[data-camera-fallback]'));
+    const cam = root.querySelector('[data-camera]'); if (cam) cam.onclick = () => openCamera(files => handle(files), root.querySelector('[data-camera-fallback]'));
     root.querySelectorAll('[data-text]').forEach(b => b.onclick = () => {
       const f = d.files.find(x => x.id === b.dataset.text); if (!f) return;
       sheet(`<h2 class="h-md">Text read from file</h2><p class="muted small clip">${esc(f.name)}</p>

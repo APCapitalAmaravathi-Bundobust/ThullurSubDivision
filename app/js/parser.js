@@ -22,7 +22,9 @@ var BBParser = (function () {
     ['WHG', 'WHG'], ['HG', 'HG']
   ];
   // Common OCR misreads of a rank, used only when the rank stands alone in its own column.
-  var OCR_RANKS = { WEC: 'WPC', WFC: 'WPC', WPG: 'WPC', WRC: 'WPC', VPC: 'WPC', PG: 'PC', FC: 'PC', HO: 'HC', H6: 'HG', HQ: 'HG', WH6: 'WHG', S1: 'SI', C1: 'CI', ASL: 'ASI', AS1: 'ASI' };
+  var OCR_RANKS = { WEC: 'WPC', WFC: 'WPC', WPG: 'WPC', WRC: 'WPC', VPC: 'WPC', PG: 'PC', FC: 'PC', HO: 'HC', H6: 'HG', HQ: 'HG', WH6: 'WHG', S1: 'SI', SL: 'SI', '5I': 'SI', '51': 'SI', C1: 'CI', ASL: 'ASI', AS1: 'ASI', WSL: 'WSI', WS1: 'WSI', RSL: 'RSI', RS1: 'RSI', ARSL: 'ARSI', ARS1: 'ARSI', WASL: 'WASI', WAS1: 'WASI', WC1: 'WCI' };
+  // camera OCR reads the I of a rank cell as l: "Cl.9582" — only trusted when a belt number follows
+  var OCR_CELL_RANKS = { CL: 'CI', WCL: 'WCI' };
   var OFFICER = { 'Addl.SP': 1, 'DSP': 1, 'CI': 1, 'WCI': 1, 'RI': 1, 'SI': 1, 'WSI': 1, 'RSI': 1 };
   var DISTRICTS = ['SPSR Nellore', 'Nellore', 'Prakasam', 'Bapatla', 'Palnadu', 'Guntur', 'Krishna', 'NTR', 'Eluru',
     'West Godavari', 'East Godavari', 'Kakinada', 'Konaseema', 'Visakhapatnam', 'Anakapalli', 'Vizianagaram',
@@ -357,9 +359,11 @@ var BBParser = (function () {
     var w = String(t).toLowerCase().replace(/[.,:;()\/]+/g, ' ').trim().split(/\s+/).filter(Boolean);
     return w.length > 0 && w.every(function (x) { return DUTY_WORDS.indexOf(x) >= 0; });
   }
-  function splitNames(t) {
-    var parts = t.split(/\s+(?=[A-Z]{1,3}\s?\.\s?[A-Z][A-Za-z])/);
-    return parts.length > 1 && parts.every(function (x) { return nameScore(x) >= 2; }) ? parts : [t];
+  function splitNames(t, loose) {
+    // loose: also "Rajendra Prasad K.Vasu" / initials read without the dot ("T Sambasivarao")
+    var parts = t.split(loose ? /\s+(?=[A-Z]{1,3}\s?[.,]?\s?[A-Z][a-z]{2,})(?![A-Z][a-z]+\s+[a-z])/ : /\s+(?=[A-Z]{1,3}\s?\.\s?[A-Z][A-Za-z])/);
+    if (loose) parts = parts.reduce(function (acc, x) { if (acc.length && !/^[A-Z]{1,3}\s?[.,]?\s?[A-Z]/.test(x)) acc[acc.length - 1] += ' ' + x; else acc.push(x); return acc; }, []);
+    return parts.length > 1 && parts.every(function (x) { return loose ? /[A-Za-z]{3}/.test(x) : nameScore(x) >= 2; }) ? parts : [t];
   }
   function tableInfo(lines) {
     var all = lines.map(clean).filter(Boolean), txt = all.join('\n');
@@ -367,7 +371,7 @@ var BBParser = (function () {
     var title = txt.match(/nominal\s+roll\s+of\s+(?:the\s+)?([A-Za-z.\- ]{3,40}?\s(?:PS|UPS|P\.S\.?|Police\s+Station|Circle|Sub-?Division))\b/i);
     if (title) { tb.ps = fixPs(title[1].replace(/Police\s+Station/i, 'PS')); tb.district = placeDistrict(tb.ps) || ''; }
     if (!tb.duty && !tb.ps) return tb;
-    var isRank = function (l) { var m = l.match(RANK_CELL); return m && rankOf(m[1], true) ? m : null; };
+    var isRank = function (l) { var m = l.match(RANK_CELL); return m && (rankOf(m[1], true) || OCR_CELL_RANKS[squash(m[1])]) ? m : null; };
     var rankIdx = [], phoneIdx = [];
     all.forEach(function (l, i) { if (isRank(l)) rankIdx.push(i); if (PHONE_CELL.test(l)) phoneIdx.push(i); });
     if (rankIdx.length < 3 || phoneIdx.length < 3) return tb; // rows already whole
@@ -378,10 +382,11 @@ var BBParser = (function () {
     var junk = function (l) { return SNO_CELL.test(l) || HEAD_CELL.test(l.replace(/[.:]+$/, '')) || STATUS.test(l) || /nominal\s+roll|as\s+on\b/i.test(l) || isDutyText(l); };
     var blocks = [], blk = null;
     // "HC 2064 PC.5087" = two rank cells read as one line
+    var tidy = function (c) { var m = c.match(RANK_CELL); return m ? (rankOf(m[1], true) || OCR_CELL_RANKS[squash(m[1])]) + ' ' + m[2] : c; };
     var rankCells = function (l) {
-      if (isRank(l)) return [l.replace(/^\d{1,3}[.):]?\s+/, '')];
+      if (isRank(l)) return [tidy(l)];
       var m = l.match(/[A-Za-z.]{2,7}\s*[.\-:/]?\s*\d{1,6}/g);
-      return m && m.length > 1 && m.join(' ').replace(/\s+/g, '') === l.replace(/^\d{1,3}[.):]?\s+/, '').replace(/\s+/g, '') && m.every(isRank) ? m : null;
+      return m && m.length > 1 && m.join(' ').replace(/\s+/g, '') === l.replace(/^\d{1,3}[.):]?\s+/, '').replace(/\s+/g, '') && m.every(isRank) ? m.map(tidy) : null;
     };
     all.forEach(function (l) {
       var rc = rankCells(l);
@@ -404,6 +409,7 @@ var BBParser = (function () {
       });
       // two names read as one line: "L.Raghu Babu T.Sambasivarao"
       if (names.length < k) names = [].concat.apply([], names.map(splitNames));
+      if (names.length < k) names = [].concat.apply([], names.map(function (t) { return splitNames(t, true); }));
       // more phones than rank cells: OCR lost a rank — keep the man (he shows "Select rank"), never drop him
       var cnt = Math.max(k, phones.length);
       for (var n = 0; n < cnt; n++) rows.push([bk.ranks[n] || '', names[n] || '', phones[n] || ''].filter(Boolean).join(' | '));

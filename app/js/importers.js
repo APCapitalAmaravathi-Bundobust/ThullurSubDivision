@@ -1,3 +1,4 @@
+import { FEATURES } from './config.js';
 /* Reads uploaded files into plain text lines. Heavy libraries load only when first needed. */
 const loaded = {};
 const GLOBAL_OF = { 'vendor/jszip.min.js': 'JSZip', 'vendor/xlsx.full.min.js': 'XLSX', 'vendor/pdf.min.js': 'pdfjsLib' };
@@ -108,9 +109,10 @@ export function kindOf(name) {
 }
 
 /** file -> text. `server(action, data)` handles OCR / conversion on the backend. */
-export async function fileToText(file, server, onProgress = () => {}) {
+export async function fileToText(file, server, onProgress = () => {}, allowOcr = FEATURES.ocr) {
   const k = kindOf(file.name), ext = file.name.split('.').pop().toLowerCase();
   if (k === 'TXT') return file.text();
+  if (!allowOcr && (k === 'IMG' || file.type.startsWith('image/'))) throw new Error('Photo చదవడం ప్రస్తుతం ఆపేశాం. Google Lens తో text copy చేసి Paste చేయండి.');
   if (k === 'IMG' || file.type.startsWith('image/')) {
     onProgress(30); const buf = await shrinkImage(file); onProgress(55);
     const r = await server('ocr', { fileName: file.name, mime: 'image/jpeg', base64: toBase64(buf) }); onProgress(100); return r.text;
@@ -121,6 +123,7 @@ export async function fileToText(file, server, onProgress = () => {}) {
   if (k === 'PDF') {
     const t = await readPdf(buf);
     if (t.replace(/\s/g, '').length > 40) return t;
+    if (!allowOcr) throw new Error('ఇది scan PDF (photo లాంటిది). Word / WhatsApp text గా పంపండి, లేదా Google Lens తో text copy చేసి Paste చేయండి.');
     onProgress(40); const r = await server('ocr', { fileName: file.name, mime: 'application/pdf', base64: toBase64(buf) }); onProgress(100); return r.text;
   }
   const r = await server('convertDoc', { fileName: file.name, mime: file.type || 'application/msword', base64: toBase64(buf) });

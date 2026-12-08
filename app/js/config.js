@@ -3,7 +3,7 @@
  *  Most future changes happen only in this file.
  * ============================================================ */
 export const CONFIG = {
-  VERSION: '1.2.5',               // bump on every release; users see an "Update ready" bar
+  VERSION: '1.2.8',               // bump on every release; users see an "Update ready" bar
   // Apps Script web-app URL (Deploy > Web app > URL ending in /exec). Empty = demo mode.
   API_URL: 'https://script.google.com/macros/s/AKfycbzZn9Dq7Ee_SfZtvjci10LGL6GHuLYEiFOkJuYNzKwpk-krzni5e8ELf5FGuwU7850/exec',
   // Google Cloud OAuth Client ID (Web). Needed for Google Sign-in.
@@ -14,6 +14,8 @@ export const CONFIG = {
 /* Feature switches — turn a module on when its phase is ready. */
 export const FEATURES = {
   nominalRoll: true,
+  ocr: false,
+  ocrRadio: true,     // Radio / Fax photo (one page, checked in the review sheet before save)          // photo / scan reading (Camera, Gallery, scanned PDF) — off until it is reliable; true brings it back
   unitSettings: true,
   users: true,
   sectors: false,      // Phase 2
@@ -49,6 +51,7 @@ export const L = {
 export const HINT = {
   allowed: 'అనుమతి పొందిన Gmail లకు మాత్రమే ప్రవేశం',
   pending: 'మీ Gmail అనుమతి కోసం Super Admin కి పంపబడింది. అనుమతి వచ్చాక మీ role తో app తెరుచుకుంటుంది.',
+  lensTip: 'Photo మాత్రమే ఉంటే: Google Lens లో photo తెరిచి "Copy text" నొక్కి, ఇక్కడ Paste చేయండి. Paste కి ముందే text సరిచూసుకోవచ్చు.',
   photoTip: 'Photo తీసేటప్పుడు: కాగితాన్ని నేరుగా, వెలుతురులో, పూర్తి పేజీ కనిపించేలా పట్టుకోండి',
   fixFirst: n => `${n} records సరిచేశాకే Save అవుతుంది`,
   saved: n => `${n} మంది Nominal Roll లో save అయ్యారు`,

@@ -263,3 +263,4 @@ mark{background:#FFF0B8;border-radius:4px;padding:0 4px}
 .mx-list{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;margin-top:10px}
 .sheet .mx{max-height:40vh;overflow:auto}
 .f-man.tap{cursor:pointer}.f-man.tap:active{background:#eef2fb}.f-man.tap::after{content:"✎";color:#9aa3b5;font-size:12px;align-self:center}
+.grid1{display:grid;gap:10px}
