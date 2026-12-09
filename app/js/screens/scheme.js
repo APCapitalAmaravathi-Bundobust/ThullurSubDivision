@@ -61,7 +61,7 @@ const screen = {
       </details></section>`;
     const empty = sch.sectors.filter(s => !s.points.length), noReq = sch.sectors.flatMap(s => s.points).filter(p => takesMen(p) && !COLS.some(c => p.req[c.key]));
     const warn = empty.length || noReq.length ? `<section class="card sch-warn">${icon('alert', 18, 'var(--red)')}<div>${empty.length ? `<b>${empty.length} sectors లో points లేవు:</b> ${esc(empty.map(s => s.name).join(', '))}. ` : ''}${noReq.length ? `<b>${noReq.length} points కి Required లేదు</b> — Auto fill వాటికి వేయదు. ` : ''}<span class="small">Draft ని Plan → Draft Scheme లో చూడండి, లేదా ఇక్కడే "+ Add point" / point పై long-press → Edit.</span></div></section>` : '';
-    const addSec = can('sectors.edit') ? `<button class="btn outline" data-addsec>+ Add sector</button>` : '';
+    const addSec = can('sectors.edit') ? `<div class="btn-row"><button class="btn outline grow" data-addsec>+ Add sector</button>${e.draftId ? '<button class="btn outline grow" data-rebuild>⟳ Draft నుంచి మళ్లీ</button>' : ''}</div>` : '';
     return `${head}${bar}<main class="page list with-nav sch">${warn}${body}${addSec}${reserve}</main>${bottomNav('plan', id)}`;
   },
   mount(root, ctx) {
@@ -116,6 +116,13 @@ const screen = {
       { label: '🗑 Delete', cls: 't-red', fn: () => delSector(ctx, el.dataset.sech) },
     ])));
     const asec = root.querySelector('[data-addsec]'); if (asec) asec.onclick = () => editSector(ctx, null);
+    const rb = root.querySelector('[data-rebuild]'); if (rb) rb.onclick = async () => {
+      const n = ctx.deploy.length;
+      if (!(await ask(`ఇప్పటి scheme తీసేసి Active Draft నుంచి మళ్లీ తయారుచేయాలా?${n ? ` వేసిన ${n} మంది Reserve కి వెళ్తారు.` : ''}`))) return;
+      try { const dr = await call('getDraft', { id: ctx.event.draftId }); const sc = fromDraft(dr);
+        const r = await call('saveScheme', { eventId: ctx.params.id, scheme: sc }); ctx.scheme = r.scheme; ctx.deploy = r.deploy; delete UNDO[ctx.params.id];
+        toast(`${r.scheme.sectors.length} sectors · ${r.scheme.sectors.reduce((k, x) => k + x.points.length, 0)} points`); redraw(); } catch { toast('కాలేదు', 'error'); }
+    };
     // other operators' changes every 20 s while this screen is open
     clearInterval(ctx.poll);
     ctx.poll = setInterval(() => {

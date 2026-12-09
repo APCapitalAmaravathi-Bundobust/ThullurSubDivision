@@ -18,15 +18,29 @@ const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
 const colKey = h => { const t = norm(h).replace(/\.\s*/g, '.').replace(/\s*\/\s*/g, '/'); if (/^total/i.test(t)) return 'total'; if (/^(?:place|details|sector)/i.test(t)) return 'place';
   if (/^s\.?\s?no/i.test(t)) return 'sno'; if (/remark/i.test(t)) return 'remarks'; const c = REQ.find(x => x.re.test(t.replace(/\s+/g, ''))) || REQ.find(x => x.re.test(t)); return c ? c.key : ''; };
 const num = s => { const t = norm(s).replace(/[^\d]/g, ''); return t === '' ? null : +t; };
+// a filled scheme used as a draft: a cell holds men ("PC 1322 SK.Gouse Pasha 8374285845 …"), not a number -> count the men
+const PHONE = /(?<!\d)(?:[6-9]\d{9}|[6-9]\d{4}\s\d{5})(?!\d)/g;
+const RANKW = /\b(?:Addl\.?\s?SP|DSP|SDPO|W?CI|RI|W?SI|RSI|ARSI|W?ASI|W?HC|ARHC|W?PC|ARPC|W?HG|SRI)\b/gi;
+function cellCount(s) {
+  const t = norm(s); if (t === '') return null;
+  if (/^\d{1,4}$/.test(t)) return +t;
+  const ph = (t.match(PHONE) || []).length; if (ph) return ph;
+  const nums = t.match(/(?:^|\s)(\d{1,3})\.\s/g); if (nums && nums.length > 1) return nums.length;
+  if (/[a-z]{3}/i.test(t)) { const r = (t.match(RANKW) || []).length; return r ? r : null; } // plain words (route lists, notes) are not men
+  return num(t);
+}
 const ROMAN = /^(?:X{0,3})(?:IX|IV|V?I{0,3})$/i;
 
 /** "SECTOR – III (A)" / "SECTOR IV-(B)" / "SECTOR – X-A" / "ROUTE I(A)" -> { kind, code: 'III(A)', name: 'Sector-III(A)' } */
 export function sectorName(text) {
-  const m = norm(text).match(/^(SECTOR|ROUTE)\s*[-–—:.]?\s*([IVXLC]+|\d+)\s*[-–—]?\s*(?:\(?\s*([A-Z])\s*\)?)?\s*$/i);
+  // "SECTOR – IX (DETAINING PLACES)" / "SECTOR – XVI    (COMMUNICATION)": the words after the number are the title
+  const m = norm(text).match(/^(SECTOR|ROUTE)\s*[-–—:.]?\s*([IVXLC]+|\d+)\b\s*(?:[-–—]?\s*\(?\s*([A-Z])\s*\)?(?=[\s,.:;-]|$))?\s*[-–—:]?\s*(.*)$/i);
   if (!m) return null;
+  const rest = norm(m[4]).replace(/^\((.*)\)$/, '$1');
+  if (rest && !/^[(A-Z]/.test(rest)) return null;                 // "Sector 3 lo staff…" is a sentence, not a heading
   const kind = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
   const code = (ROMAN.test(m[2]) ? m[2].toUpperCase() : m[2]) + (m[3] ? `(${m[3].toUpperCase()})` : '');
-  return { kind, code, name: `${kind}-${code}` };
+  return { kind, code, name: `${kind}-${code}`, title: rest };
 }
 
 export function parseDraft(blocks) {
@@ -37,7 +51,7 @@ export function parseDraft(blocks) {
       const t = norm(b.text);
       if (!t) continue;
       const sn = sectorName(t);
-      if (sn && !out.ended) { cur = { ...sn, title: '', ic: '', notes: [], points: [], total: null }; out.sectors.push(cur); titleDone = true; continue; }
+      if (sn && !out.ended) { cur = { ...sn, title: sn.title || '', ic: '', notes: [], points: [], total: null }; out.sectors.push(cur); titleDone = true; continue; }
       if (/^(?:sector\s*wise\s*)?abstract\b|^communication\s+particulars|^grand\s+total/i.test(t)) { out.ended = true; cur = null; continue; }
       if (!titleDone) { out.title = norm(out.title + ' ' + t); continue; }
       if (cur && !cur.points.length && !out.ended) cur.title = norm(cur.title + ' ' + t.replace(/^\((.*)\)$/, '$1'));
@@ -56,8 +70,8 @@ export function parseDraft(blocks) {
       const req = {}; let any = false, sum = 0, odd = [];
       cols.forEach((k, i) => {
         if (!REQ.some(r => r.key === k)) return;
-        const v = num(cells[i]); if (v !== null) { req[k] = (req[k] || 0) + v; any = true; sum += v; }
-        if (cells[i] && !/^\d+$/.test(cells[i])) odd.push(cells[i]);
+        const v = cellCount(cells[i]); if (v !== null) { req[k] = (req[k] || 0) + v; any = true; sum += v; }
+        if (cells[i] && !/^\d+$/.test(cells[i]) && !/[a-z]{3}/i.test(cells[i])) odd.push(cells[i]);
       });
       const tIdx = cols.indexOf('total'), given = tIdx > -1 ? num(cells[tIdx]) : null;
       if (tIdx > -1 && cells[tIdx] && !/^\d+$/.test(cells[tIdx])) odd.push(cells[tIdx]);
