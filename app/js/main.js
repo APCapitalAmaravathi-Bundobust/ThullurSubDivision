@@ -19,8 +19,9 @@ import radio from './screens/radio.js';
 import draftScr from './screens/draft.js';
 import passtext from './screens/passtext.js';
 import duty from './screens/duty.js';
+import scheme from './screens/scheme.js';
 
-const SCREENS = [login, pending, newEvent, upload, verify, force, radio, draftScr, passtext, duty, eventPlan, settings, master, users, soon, dashboard /* dashboard last = default */];
+const SCREENS = [login, pending, newEvent, upload, verify, force, radio, draftScr, passtext, duty, scheme, eventPlan, settings, master, users, soon, dashboard /* dashboard last = default */];
 const root = document.getElementById('app');
 
 let routeNo = 0;

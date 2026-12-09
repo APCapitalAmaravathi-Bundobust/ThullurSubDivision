@@ -19,7 +19,7 @@ export function enrich(personnel, hidden, settings) {
   // a unit that is really a heading of the paper ("Duty Memo", "Duty Pass Port") counts as "not set" -> Set units fixes it
   const fixUnit = p => p.unit && window.BBParser.badUnit(p.unit) ? { ...p, unit: '', badUnit: p.unit } : p;
   const out = personnel.map(fixUnit).map((p, i) => ({ ...p, i, kind: isOfficer(p) ? 'officers' : 'staff', group: groupOf(p), tile: tileOf(p),
-    dl: p.district || 'Not set', ul: unitLabel(p, home), placed: !!p.duty }));
+    dl: p.district || 'Not set', ul: unitLabel(p, home), placed: dutyOn(p) }));
   // withheld men: counted, never named (Operators / Admins)
   (hidden || []).forEach(h => { for (let k = 0; k < h.n; k++) {
     const p = { rank: h.rank, district: h.district, unit: h.unit && window.BBParser.badUnit(h.unit) ? "" : h.unit, hiddenRow: true };
@@ -70,5 +70,13 @@ export function rollLine(p, home) {
   const head = p.gno ? `${p.rank}-${p.gno}` : p.rank;
   const dl = p.district && p.district !== home ? `${p.district} District` : '';
   const place = [p.ps, dl && !String(p.ps || '').toLowerCase().includes(dl.toLowerCase()) ? dl : ''].filter(Boolean).join(', ');
-  return `${[head, p.name].filter(Boolean).join(' ')}${p.cell ? ', ' + p.cell : ''}${place ? ', ' + place : ''}${p.duty ? ' — ' + p.duty : ''}`;
+  return `${[head, p.name].filter(Boolean).join(' ')}${p.cell ? ', ' + p.cell : ''}${place ? ', ' + place : ''}${dutyText(p) ? ' — ' + dutyText(p) : ''}`;
+}
+/** Deployed? (duty is a list from the scheme; older copies had a text) */
+export const dutyOn = p => Array.isArray(p.duty) ? p.duty.length > 0 : !!p.duty;
+/** Tail after a name in nominal rolls: officers show the sector only, staff "Sector-II, Point-3". */
+export function dutyText(p) {
+  if (!Array.isArray(p.duty)) return p.duty || '';
+  const off = /^(Addl\.SP|SP|DSP|W?CI|RI|W?SI|RSI)$/.test(p.rank);
+  return [...new Set(p.duty.map(d => off || !d.p ? d.s : `${d.s}, Point-${d.p}`))].join('; ');
 }

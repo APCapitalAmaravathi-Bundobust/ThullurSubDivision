@@ -14,12 +14,13 @@ export const fmtDate = d => d ? d.split('-').reverse().join('.') : '';
 /* ---- fast screens: show the last copy at once, refresh from the server in the background ----
  * Read actions are kept on the phone. Opening a screen again shows the kept copy with no waiting;
  * the fresh copy is fetched behind it and the screen redraws only if something changed. */
-const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1, getMaster: 1, getEvent: 1, getDraft: 1, suggestDrafts: 1, getDutyView: 1 };
+const READS = { listEvents: 1, getRoll: 1, listUsers: 1, getSettings: 1, getMaster: 1, getEvent: 1, getDraft: 1, suggestDrafts: 1, getDutyView: 1, getScheme: 1 };
 const WRITES = { createEvent: ['listEvents'], saveRoll: ['getRoll', 'listEvents', 'getMaster'], saveSettings: ['getSettings', 'getMaster'], setUser: ['listUsers'],
-  addUser: ['listUsers'], updatePeople: ['getRoll', 'getMaster', 'getDutyView'], editPerson: ['getRoll', 'getMaster', 'getDutyView', 'listEvents'], deletePeople: ['getRoll', 'getDutyView', 'listEvents'], savePlace: ['getMaster'], savePost: ['getMaster'], importMaster: ['getMaster'],
+  addUser: ['listUsers'], updatePeople: ['getRoll', 'getMaster', 'getDutyView'], editPerson: ['getRoll', 'getMaster', 'getDutyView', 'listEvents', 'getScheme'], deletePeople: ['getRoll', 'getDutyView', 'listEvents', 'getScheme'], savePlace: ['getMaster'], savePost: ['getMaster'], importMaster: ['getMaster'],
   updateEvent: ['getEvent', 'listEvents', 'getDutyView'], saveRadio: ['getEvent', 'listEvents'], deleteRadio: ['getEvent'], saveDraft: ['getEvent', 'listEvents', 'suggestDrafts', 'getDutyView'],
   copyDraft: ['getEvent', 'listEvents', 'getDutyView'], setActiveDraft: ['getEvent', 'listEvents', 'getDutyView'], savePassText: ['getEvent', 'getSettings'],
-  publishDuty: ['getEvent', 'listEvents'], unpublishDuty: ['getEvent', 'listEvents'] };
+  publishDuty: ['getEvent', 'listEvents'], unpublishDuty: ['getEvent', 'listEvents'],
+  saveScheme: ['getScheme', 'getRoll', 'getDutyView', 'getEvent', 'listEvents'], deploy: ['getScheme', 'getRoll', 'getDutyView'] };
 const mem = {};
 const ckey = (a, d) => 'bb_c_' + (state.user?.email || '') + '_' + a + '_' + JSON.stringify(d || {});
 const cget = k => { if (k in mem) return mem[k]; try { const v = localStorage.getItem(k); return v ? (mem[k] = JSON.parse(v)) : undefined; } catch { return undefined; } };

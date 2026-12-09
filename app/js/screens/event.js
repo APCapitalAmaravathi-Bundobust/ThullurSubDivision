@@ -11,7 +11,9 @@ const step = (n, title, sub, href, done, cta) => `<a class="card step ${done ? '
 export default {
   match: h => { const m = h.match(/^#\/event\/([^/]+)\/?$/); return m && { id: m[1] }; },
   async load(ctx) {
-    const [plan, roll] = await Promise.all([call('getEvent', { eventId: ctx.params.id }), call('getRoll', { eventId: ctx.params.id })]);
+    const [plan, roll, sc] = await Promise.all([call('getEvent', { eventId: ctx.params.id }), call('getRoll', { eventId: ctx.params.id }), call('getScheme', { eventId: ctx.params.id }).catch(() => null)]);
+    if (sc && sc.scheme.sectors.length) { const pts = sc.scheme.sectors.flatMap(s => s.points); const have = {}; sc.deploy.forEach(r => { if (r.role === 'pt') have[r.pid] = (have[r.pid] || 0) + 1; });
+      ctx.sch = { sectors: sc.scheme.sectors.length, placed: new Set(sc.deploy.map(r => r.personId)).size, pending: pts.filter(p => p.type !== 'existing' && p.type !== 'na').reduce((n, p) => n + Math.max(0, Object.values(p.req).reduce((a, b) => a + b, 0) - (have[p.id] || 0)), 0) }; } else ctx.sch = null;
     ctx.plan = plan; ctx.saved = roll.personnel.length + (roll.hidden || []).reduce((n, h) => n + h.n, 0);
   },
   render(ctx) {
@@ -27,7 +29,8 @@ export default {
       ${step(3, 'Passport Text', e.passOk ? 'Confirmed' : 'తెలుగు text — ఒక్కసారి చూసి Confirm చేయండి', `#/event/${id}/passtext`, e.passOk, e.passOk ? 'View' : 'Check')}
       ${step(4, 'Nominal Roll', ctx.saved ? `${ctx.saved} saved` : 'Upload nominal rolls', `#/event/${id}/upload`, ctx.saved > 0, ctx.saved ? 'Add more' : 'Upload')}
       ${step(5, 'Force', expected ? `Expected ${expected} · Received ${ctx.saved}` : 'Counts, lists, PDFs', `#/event/${id}/force`, ctx.saved > 0 && (!expected || ctx.saved >= expected), 'Open')}
-      ${step(6, 'Duty Search', e.public ? 'Public — QR viewer is showing this bandobust' : 'Who is where — search and call', `#/event/${id}/duty`, e.public, 'Open')}
+      ${step(6, 'Detailed Scheme', ctx.sch ? `${ctx.sch.sectors} sectors · ${ctx.sch.placed} placed${ctx.sch.pending ? ` · <b class="need">${ctx.sch.pending} pending</b>` : ''}` : 'Draft నుంచి sectors, points — సిబ్బందిని వేయండి', `#/event/${id}/scheme`, ctx.sch && ctx.sch.sectors && !ctx.sch.pending, ctx.sch ? 'Open' : 'Start')}
+      ${step(7, 'Duty Search', e.public ? 'Public — QR viewer is showing this bandobust' : 'Who is where — search and call', `#/event/${id}/duty`, e.public, 'Open')}
       <p class="muted small center">Deployment, Lock, Duty Passes — తర్వాతి Phase లో</p>
     </main>${bottomNav('plan', id)}`;
   },

@@ -43,6 +43,13 @@ function demoSeed() {
 }
 const demoDb = () => safeGet(DEMO_KEY, null) || demoSeed();
 const demoSave = db => safeSet(DEMO_KEY, db);
+function demoDuty(db, eventId) {
+  const sc = (db.schemes || {})[eventId]; if (!sc) return {};
+  const pt = {}, sec = {}, out = {}; sc.sectors.forEach(s => { sec[s.id] = s; s.points.forEach((p, i) => { pt[p.id] = { no: i + 1, place: p.place }; }); });
+  (db.deploy || []).filter(r => r.eventId === eventId).forEach(r => { const s = sec[r.sid]; if (!s) return; const p = r.role === 'pt' ? pt[r.pid] : null;
+    (out[r.personId] = out[r.personId] || []).push({ s: s.name, t: s.title, p: p ? p.no : '', place: p ? p.place : 'I/C — ' + (s.title || s.name) }); });
+  return out;
+}
 
 const demoActions = {
   whoami(d, me, db) {
@@ -60,7 +67,35 @@ const demoActions = {
       status: 'nominal', sectors: from ? from.sectors : 0, points: from ? from.points : 0, createdBy: me, at: new Date().toISOString() };
     db.events.unshift(ev); db.audit.push({ at: ev.at, email: me, action: 'createEvent', detail: ev.name }); demoSave(db); return ev;
   },
-  getRoll(d, me, db) { return { event: db.events.find(e => e.id === d.eventId), personnel: db.personnel.filter(p => p.eventId === d.eventId), hidden: [] }; },
+  getRoll(d, me, db) { const dm = demoDuty(db, d.eventId); return { event: db.events.find(e => e.id === d.eventId), personnel: db.personnel.filter(p => p.eventId === d.eventId).map(p => ({ ...p, duty: dm[p.id] || [] })), hidden: [] }; },
+  getScheme(d, me, db) { const sc = (db.schemes || {})[d.eventId] || { sectors: [] }; return { scheme: sc, deploy: (db.deploy || []).filter(r => r.eventId === d.eventId), status: db.events.find(e => e.id === d.eventId)?.status }; },
+  saveScheme(d, me, db) {
+    let n = 0; const id = pre => pre + Date.now().toString(36) + (n++).toString(36);
+    const sc = { sectors: d.scheme.sectors.map(s => ({ ...s, id: s.id || id('S'), points: (s.points || []).map(p => ({ ...p, id: p.id || id('P') })) })) };
+    (db.schemes = db.schemes || {})[d.eventId] = sc;
+    const okS = new Set(sc.sectors.map(s => s.id)), okP = new Set(sc.sectors.flatMap(s => s.points.map(p => p.id)));
+    db.deploy = (db.deploy || []).filter(r => r.eventId !== d.eventId || (okS.has(r.sid) && (r.role !== 'pt' || okP.has(r.pid))));
+    demoSave(db); return demoActions.getScheme(d, me, db);
+  },
+  deploy(d, me, db) {
+    db.deploy = db.deploy || [];
+    const del = new Set(d.del || []), removed = db.deploy.filter(r => r.eventId === d.eventId && del.has(r.id)).map(r => r.id);
+    db.deploy = db.deploy.filter(r => !del.has(r.id));
+    const OFF = /^(Addl\.SP|SP|DSP|W?CI|RI|W?SI|RSI)$/, added = [], conflicts = [];
+    (d.add || []).forEach((a, k) => {
+      const m = db.personnel.find(p => p.id === a.personId && p.eventId === d.eventId); if (!m) return conflicts.push({ personId: a.personId, why: 'not_found' });
+      const off = OFF.test(m.rank), role = a.role || 'pt';
+      if (role !== 'pt' && !off) return conflicts.push({ personId: a.personId, why: 'not_officer' });
+      const mine = db.deploy.filter(r => r.eventId === d.eventId);
+      if (mine.some(r => r.personId === a.personId && r.role === role && r.sid === a.sid && (role !== 'pt' || r.pid === a.pid))) return;
+      const w = mine.find(r => r.personId === a.personId && r.role === 'pt');
+      if (role === 'pt' && !off && w) return conflicts.push({ personId: a.personId, why: 'placed', sid: w.sid, pid: w.pid });
+      if (role !== 'pt') db.deploy = db.deploy.filter(r => { const x = r.eventId === d.eventId && r.sid === a.sid && r.role === role; if (x) removed.push(r.id); return !x; });
+      const row = { id: 'D' + Date.now().toString(36) + k, eventId: d.eventId, personId: a.personId, sid: a.sid, pid: role === 'pt' ? a.pid : '', role, by: me, at: new Date().toISOString() };
+      db.deploy.push(row); added.push(row);
+    });
+    demoSave(db); return { added, removed, conflicts };
+  },
   saveRoll(d, me, db) {
     const at = new Date().toISOString(), rows = [];
     d.records.forEach((r, i) => { const p = { ...r, unit: r.unit || '', duty: '', id: 'p' + Date.now().toString(36) + i, eventId: d.eventId, by: me, at }; db.personnel.push(p); rows.push(p); });
@@ -90,7 +125,7 @@ const demoActions = {
   editPerson(d, me, db) { return demoActions.updatePeople({ eventId: d.eventId, ids: [d.id], patch: d.patch }, me, db); },
   deletePeople(d, me, db) {
     const ids = new Set(d.ids), n = db.personnel.length;
-    db.personnel = db.personnel.filter(p => !(p.eventId === d.eventId && ids.has(p.id))); demoSave(db); return { removed: n - db.personnel.length };
+    db.personnel = db.personnel.filter(p => !(p.eventId === d.eventId && ids.has(p.id))); db.deploy = (db.deploy || []).filter(r => !ids.has(r.personId)); demoSave(db); return { removed: n - db.personnel.length };
   },
   getMaster(d, me, db) { return { places: db.places || [], posts: db.posts || [], people: db.people || [], cugPrefixes: db.settings.cugPrefixes || '' }; },
   savePlace(d, me, db) {
@@ -139,10 +174,10 @@ Object.assign(demoActions, {
     return demoActions.saveDraft({ eventId: d.eventId, draft: { title: v.title, venue: v.venue, sectors: v.sectors }, source: `Copy of ${from.name} (${from.eventDate}) v${v.version}` }, me, db); },
   savePassText(d, me, db) { const e = db.events.find(x => x.id === d.eventId); Object.assign(e, { passText: d.text, passOk: !!d.ok }); if (d.ok && d.template) db.settings.passTemplate = d.template; demoSave(db); return { ...e }; },
   getDutyView(d, me, db) {
-    const e = db.events.find(x => x.id === d.eventId), v = e.draftId && (db.draftsV || []).find(x => x.id === e.draftId);
+    const e = db.events.find(x => x.id === d.eventId), v = e.draftId && (db.draftsV || []).find(x => x.id === e.draftId), sc = (db.schemes || {})[d.eventId], dm = demoDuty(db, d.eventId);
     return { v: 1, published: true, at: new Date().toISOString(), unit: { name: db.settings.unitName }, event: { name: e.name, venue: e.venue, date: e.eventDate, reportDate: e.reportDate, reportTime: e.reportTime || '', reportPlace: e.reportPlace || '' },
-      sectors: v ? v.sectors.map(s => ({ name: s.name, title: s.title, ic: s.ic })) : [],
-      men: db.personnel.filter(p => p.eventId === d.eventId && !p.withheld).map(p => ({ r: p.rank, g: p.gno, n: p.name, c: p.cell, ps: p.ps, u: p.unit, d: p.district, duty: p.dutyList || [] })) };
+      sectors: sc && sc.sectors.length ? sc.sectors.map(s => ({ name: s.name, title: s.title, points: s.points.map((p, i) => ({ no: i + 1, place: p.place, type: p.type })) })) : v ? v.sectors.map(s => ({ name: s.name, title: s.title, ic: s.ic })) : [],
+      men: db.personnel.filter(p => p.eventId === d.eventId && !p.withheld).map(p => ({ r: p.rank, g: p.gno, n: p.name, c: p.cell, ps: p.ps, u: p.unit, d: p.district, duty: dm[p.id] || [] })) };
   },
   publishDuty(d, me, db) { if (!db.github) throw Object.assign(new Error('GitHub is not connected'), { code: 'bad_request' }); db.events.forEach(e => { e.public = e.id === d.eventId; e.publicAt = new Date().toISOString(); }); demoSave(db); return { men: db.personnel.filter(p => p.eventId === d.eventId).length }; },
   unpublishDuty(d, me, db) { db.events.forEach(e => { e.public = false; }); demoSave(db); return {}; },
