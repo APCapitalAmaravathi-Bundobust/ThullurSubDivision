@@ -7,6 +7,7 @@ import { icon } from '../icons.js';
 import { enrich } from '../forcedata.js';
 import { COLS, COL, colOf, isOfficerCol, takesMen, fromDraft, index, sectorPending, sectorTotal, shortName, autoFill, addSummary } from '../scheme.js';
 import { onLongPress, popMenu, dust } from '../dust.js';
+import { tileOf, TILE_ORDER } from '../ranks.js';
 
 const VIEW_KEY = 'bb_scheme_view';
 const UNDO = {}; // last Auto fill per bandobust, kept while the app is open
@@ -52,11 +53,16 @@ const screen = {
         <select data-jump aria-label="Jump to sector"><option value="">Go to sector…</option>${sch.sectors.map(s => `<option value="${s.id}">${esc(s.name)}${Object.keys(sectorPending(s, ix)).length ? ' •' : ''}</option>`).join('')}</select></div>
     </div>`;
     const body = sch.sectors.map(s => ctx.view === 'table' ? tableSector(s, ix, ctx) : cardSector(s, ix, ctx)).join('');
-    const res = ix.reserve, byD = {}; res.forEach(m => { (byD[distOf(m)] = byD[distOf(m)] || []).push(m); });
+    // Reserve: district by district, then rank order (DSP, CI, SI, WSI, ASI…), belt number up — like the nominal rolls
+    const rk = m => { const i = TILE_ORDER.indexOf(tileOf(m)); return i < 0 ? 99 : i; };
+    const res = ix.reserve.slice().sort((a, b) => rk(a) - rk(b) || (parseInt(a.gno, 10) || 0) - (parseInt(b.gno, 10) || 0)), byD = {}; res.forEach(m => { (byD[distOf(m)] = byD[distOf(m)] || []).push(m); });
     const reserve = `<section class="card sch-res"><details ${ctx.open.res ? 'open' : ''} data-res><summary><b>Reserve Party</b> <span class="muted">(${res.length})</span> <span class="small muted">— ఎక్కడా వేయనివారు, జిల్లా వారీగా</span></summary>
       ${Object.entries(byD).map(([d, l]) => `<h4 class="res-d">${esc(d)} <span class="muted">(${l.length})</span></h4><ol class="res-l">${l.slice(0, 300).map(m => `<li>${esc(manLine(m))}</li>`).join('')}</ol>`).join('') || '<p class="muted small">అందరూ points లో ఉన్నారు.</p>'}
       </details></section>`;
-    return `${head}${bar}<main class="page list with-nav sch">${body}${reserve}</main>${bottomNav('plan', id)}`;
+    const empty = sch.sectors.filter(s => !s.points.length), noReq = sch.sectors.flatMap(s => s.points).filter(p => takesMen(p) && !COLS.some(c => p.req[c.key]));
+    const warn = empty.length || noReq.length ? `<section class="card sch-warn">${icon('alert', 18, 'var(--red)')}<div>${empty.length ? `<b>${empty.length} sectors లో points లేవు:</b> ${esc(empty.map(s => s.name).join(', '))}. ` : ''}${noReq.length ? `<b>${noReq.length} points కి Required లేదు</b> — Auto fill వాటికి వేయదు. ` : ''}<span class="small">Draft ని Plan → Draft Scheme లో చూడండి, లేదా ఇక్కడే "+ Add point" / point పై long-press → Edit.</span></div></section>` : '';
+    const addSec = can('sectors.edit') ? `<button class="btn outline" data-addsec>+ Add sector</button>` : '';
+    return `${head}${bar}<main class="page list with-nav sch">${warn}${body}${addSec}${reserve}</main>${bottomNav('plan', id)}`;
   },
   mount(root, ctx) {
     const redraw = () => { const y = window.scrollY; root.innerHTML = screen.render(ctx); screen.mount(root, ctx); window.scrollTo(0, y); };
@@ -64,7 +70,10 @@ const screen = {
     const b = root.querySelector('[data-build]');
     if (b) b.onclick = async () => {
       b.disabled = true; b.textContent = 'తయారవుతోంది…';
-      try { const dr = await call('getDraft', { id: ctx.event.draftId }); const r = await call('saveScheme', { eventId: ctx.params.id, scheme: fromDraft(dr) });
+      try { const dr = await call('getDraft', { id: ctx.event.draftId }); const sc = fromDraft(dr);
+        const empty = sc.sectors.filter(x => !x.points.length);
+        if (empty.length && !(await ask(`${empty.length} / ${sc.sectors.length} sectors లో points లేవు (${empty.slice(0, 6).map(x => x.name).join(', ')}${empty.length > 6 ? '…' : ''}). Draft సరిగ్గా చదవలేదు కావచ్చు. అయినా తయారుచేయాలా? తర్వాత "+ Add point" తో add చేయవచ్చు.`))) { b.disabled = false; b.textContent = 'Draft నుంచి Scheme తయారుచేయి'; return; }
+        const r = await call('saveScheme', { eventId: ctx.params.id, scheme: sc });
         ctx.scheme = r.scheme; ctx.deploy = r.deploy; toast(`Scheme ready — ${r.scheme.sectors.length} sectors`); redraw(); }
       catch { b.disabled = false; b.textContent = 'మళ్లీ ప్రయత్నించండి'; }
     };
@@ -95,9 +104,18 @@ const screen = {
     root.querySelectorAll('[data-ic]').forEach(el => el.onclick = () => canDep && icSheet(ctx, el.dataset.ic, el.dataset.role));
     root.querySelectorAll('[data-secauto]').forEach(el => el.onclick = () => autoPreview(ctx, { sid: el.dataset.secauto }));
     root.querySelectorAll('[data-pt]').forEach(el => canEdit && onLongPress(el, (x, y) => popMenu(x, y, [
-      { label: '✏️ Edit point', fn: () => editPoint(ctx, el.dataset.pt) },
-      { label: '⭐ Priority', fn: () => togglePri(ctx, el.dataset.pt) },
+      { label: '✏️ Edit', fn: () => editPoint(ctx, el.dataset.pt) },
+      { label: '★ Priority', fn: () => togglePri(ctx, el.dataset.pt) },
+      { label: '🗑 Delete', cls: 't-red', fn: () => delPoint(ctx, el.dataset.pt) },
     ])));
+    root.querySelectorAll('[data-pri]').forEach(b => b.onclick = e => { e.stopPropagation(); togglePri(ctx, b.dataset.pri); });
+    root.querySelectorAll('[data-addpt]').forEach(b => b.onclick = () => editPoint(ctx, null, b.dataset.addpt));
+    root.querySelectorAll('[data-sech]').forEach(el => canEdit && onLongPress(el, (x, y) => popMenu(x, y, [
+      { label: '✏️ Edit sector', fn: () => editSector(ctx, el.dataset.sech) },
+      { label: '+ Add point', fn: () => editPoint(ctx, null, el.dataset.sech) },
+      { label: '🗑 Delete', cls: 't-red', fn: () => delSector(ctx, el.dataset.sech) },
+    ])));
+    const asec = root.querySelector('[data-addsec]'); if (asec) asec.onclick = () => editSector(ctx, null);
     // other operators' changes every 20 s while this screen is open
     clearInterval(ctx.poll);
     ctx.poll = setInterval(() => {
@@ -120,7 +138,7 @@ function icLine(s, ix) {
 }
 function secHead(s, ix) {
   const pend = sectorPending(s, ix);
-  return `<div class="sch-sh" data-sec="${s.id}"><div><b>${esc(s.name)}</b>${s.title ? `<span class="sch-st">${esc(s.title)}</span>` : ''}</div>
+  return `<div class="sch-sh" data-sec="${s.id}"><div data-sech="${s.id}"><b>${esc(s.name)}</b>${s.title ? `<span class="sch-st">${esc(s.title)}</span>` : ''}</div>
     <div class="sch-sh-r">${Object.keys(pend).length ? `<span class="need">${esc(pendTxt(pend))}</span>${can('deploy') ? `<button class="btn xs outline" data-secauto="${s.id}">⚡ Auto</button>` : ''}` : `<span class="t-green small">✓ ${sectorTotal(s, ix)}</span>`}</div></div>${icLine(s, ix)}`;
 }
 function cardSector(s, ix, ctx) {
@@ -129,12 +147,13 @@ function cardSector(s, ix, ctx) {
     const cols = COLS.filter(c => p.req[c.key] || (x.by[c.key] || []).length);
     const tag = p.type === 'existing' ? '<span class="tag">Existing Force</span>' : p.type === 'na' ? '<span class="tag">Not Applicable</span>' : '';
     return `<div class="sch-pt ${x.needN ? 'short' : ''}">
-      <div class="sch-ph" data-pt="${p.id}"><span class="sch-no">${i + 1}.</span><b class="grow">${esc(p.place)} ${p.pri ? '<span class="star" title="Priority">★</span>' : ''}</b>${tag}<span class="sch-cnt">${x.total}${req ? '/' + req : ''}</span></div>
+      <div class="sch-ph" data-pt="${p.id}"><span class="sch-no">${i + 1}.</span><b class="grow">${esc(p.place)}</b>${tag}<span class="sch-cnt">${x.total}${req ? '/' + req : ''}</span>${can('sectors.edit') ? `<button class="pri-btn ${p.pri ? 'on' : ''}" data-pri="${p.id}" aria-label="Priority" title="Priority">${p.pri ? '★' : '☆'}</button>` : p.pri ? '<span class="star" title="Priority">★</span>' : ''}</div>
       ${cols.map(c => `<div class="sch-col" data-cell="${p.id}|${c.key}"><span class="sch-cl">${esc(c.label)}</span><span class="sch-names">${names(x, c.key, ctx)}${x.need[c.key] ? `<span class="need-chip">+${x.need[c.key]}</span>` : ''}</span></div>`).join('')}
       ${!cols.length && takesMen(p) ? `<div class="sch-col" data-cell="${p.id}|pc"><span class="sch-cl">—</span><span class="sch-names muted small">Required లేదు · tap to add</span></div>` : ''}
     </div>`;
   }).join('');
-  return `<section class="card sch-sec">${secHead(s, ix)}${pts}</section>`;
+  const ed = can('sectors.edit');
+  return `<section class="card sch-sec">${secHead(s, ix)}${pts || '<p class="sch-nopt">ఈ sector లో points లేవు — Draft లో ఈ sector table చదవలేకపోయాం. కింద "+ Add point" తో add చేయండి.</p>'}${ed ? `<button class="btn sm outline add-pt" data-addpt="${s.id}">+ Add point</button>` : ''}</section>`;
 }
 function tableSector(s, ix, ctx) {
   const cols = COLS;
@@ -311,19 +330,54 @@ function togglePri(ctx, pid) {
   const p = ctx.scheme.sectors.flatMap(s => s.points).find(x => x.id === pid); if (!p) return;
   p.pri = !p.pri; ctx.redraw(); saveStructure(ctx, p.pri ? '★ Priority' : 'Priority తీసేశాం');
 }
-function editPoint(ctx, pid) {
-  const p = ctx.scheme.sectors.flatMap(s => s.points).find(x => x.id === pid); if (!p) return;
+function editPoint(ctx, pid, sid) {
+  const isNew = !pid, sec = sid && ctx.scheme.sectors.find(s => s.id === sid);
+  const p = isNew ? { place: '', req: {}, type: 'named', pri: false } : ctx.scheme.sectors.flatMap(s => s.points).find(x => x.id === pid); if (!p || (isNew && !sec)) return;
   const T = [['named', 'Named'], ['existing', 'Existing Force'], ['na', 'Not Applicable']];
-  sheet(`<h2 class="h-md">Edit point</h2><div class="form">
+  sheet(`<h2 class="h-md">${isNew ? `New point — ${esc(sec.name)}` : 'Edit point'}</h2><div class="form">
     <label>Place<input data-place value="${esc(p.place)}"></label>
     <label>Type<select data-type>${T.map(([k, l]) => `<option value="${k}" ${p.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="chk"><input type="checkbox" data-pri ${p.pri ? 'checked' : ''}> ★ Priority (Auto fill ముందు ఇదే నింపుతుంది)</label>
     <p class="small muted">Required</p><div class="req-grid">${COLS.map(c => `<label>${esc(c.label)}<input inputmode="numeric" data-req="${c.key}" value="${p.req[c.key] || ''}"></label>`).join('')}</div></div>
     <div class="btn-row"><button class="btn outline" data-close>Cancel</button><button class="btn primary grow" data-ok>Save</button></div>`, (el, close) => {
     el.querySelector('[data-ok]').onclick = () => {
-      p.place = el.querySelector('[data-place]').value.trim() || p.place; p.type = el.querySelector('[data-type]').value; p.pri = el.querySelector('[data-pri]').checked;
+      const place = el.querySelector('[data-place]').value.trim(); if (!place && isNew) return toast('Place పేరు ఇవ్వండి', 'warn');
+      p.place = place || p.place; p.type = el.querySelector('[data-type]').value; p.pri = el.querySelector('[data-pri]').checked;
       p.req = {}; el.querySelectorAll('[data-req]').forEach(i => { const n = parseInt(i.value, 10); if (n > 0) p.req[i.dataset.req] = n; });
-      close(); ctx.redraw(); saveStructure(ctx, 'Point saved');
+      if (isNew) sec.points.push(p);
+      close(); ctx.redraw(); saveStructure(ctx, isNew ? 'Point added' : 'Point saved');
     };
   });
+}
+
+function delPoint(ctx, pid) {
+  const s = ctx.scheme.sectors.find(x => x.points.some(p => p.id === pid)); if (!s) return;
+  const n = ctx.ix.pt.get(pid).men.length;
+  ask(`ఈ point తీసేయాలా?${n ? ` అక్కడ ఉన్న ${n} మంది Reserve కి వెళ్తారు.` : ''}`).then(ok => { if (!ok) return; s.points = s.points.filter(p => p.id !== pid); saveStructure(ctx, 'Point deleted'); });
+}
+function delSector(ctx, sid) {
+  const s = ctx.scheme.sectors.find(x => x.id === sid); if (!s) return;
+  ask(`${s.name} మొత్తం తీసేయాలా? (${s.points.length} points) అక్కడి సిబ్బంది Reserve కి వెళ్తారు.`).then(ok => { if (!ok) return; ctx.scheme.sectors = ctx.scheme.sectors.filter(x => x.id !== sid); saveStructure(ctx, 'Sector deleted'); });
+}
+function editSector(ctx, sid) {
+  const isNew = !sid, s = isNew ? { code: '', name: '', title: '', overall: '', points: [] } : ctx.scheme.sectors.find(x => x.id === sid); if (!s) return;
+  sheet(`<h2 class="h-md">${isNew ? 'New sector' : 'Edit sector'}</h2><div class="form">
+    <label>Name<input data-n value="${esc(s.name)}" placeholder="Sector-XI"></label>
+    <label>Title<input data-t value="${esc(s.title)}" placeholder="SAFE HOUSE AND SAFE HOSPITAL"></label>
+    <label>Overall Incharge line (optional)<input data-o value="${esc(s.overall)}"></label></div>
+    <div class="btn-row"><button class="btn outline" data-close>Cancel</button><button class="btn primary grow" data-ok>Save</button></div>`, (el, close) => {
+    el.querySelector('[data-ok]').onclick = () => {
+      const n = el.querySelector('[data-n]').value.trim(); if (!n) return toast('Sector పేరు ఇవ్వండి', 'warn');
+      s.name = n; s.code = n.replace(/^(sector|route)\s*[-–]?\s*/i, ''); s.title = el.querySelector('[data-t]').value.trim(); s.overall = el.querySelector('[data-o]').value.trim();
+      if (isNew) ctx.scheme.sectors.push(s);
+      close(); ctx.redraw(); saveStructure(ctx, isNew ? 'Sector added' : 'Sector saved');
+    };
+  });
+}
+/** Small yes / no sheet (window.confirm is blocked in some phone views). */
+function ask(text) {
+  return new Promise(res => sheet(`<p>${esc(text)}</p><div class="btn-row"><button class="btn outline grow" data-no>వద్దు</button><button class="btn primary grow" data-yes>సరే</button></div>`, (el, close) => {
+    el.querySelector('[data-no]').onclick = () => { close(); res(false); };
+    el.querySelector('[data-yes]').onclick = () => { close(); res(true); };
+  }));
 }

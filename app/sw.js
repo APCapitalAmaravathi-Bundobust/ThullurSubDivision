@@ -1,5 +1,5 @@
 /* Offline cache. Change VERSION (same as js/config.js) on every release so phones pick up the update. */
-const VERSION = 'bb-1.3.0';
+const VERSION = 'bb-1.3.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'js/parser.js', 'js/config.js', 'js/icons.js', 'js/api.js', 'js/core.js', 'js/draft.js', 'js/importers.js', 'js/camera.js', 'js/ranks.js', 'js/forcedata.js', 'js/smart.js', 'js/pdf.js', 'js/radioparse.js', 'js/draftparse.js', 'js/draftdocx.js', 'js/viewer-core.js', 'js/matrix.js', 'js/dust.js', 'js/scheme.js', 'js/screens/scheme.js', 'js/worddocx.js', 'js/main.js',
   'js/screens/login.js', 'js/screens/pending.js', 'js/screens/dashboard.js', 'js/screens/newEvent.js', 'js/screens/upload.js',

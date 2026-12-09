@@ -32,6 +32,16 @@ const pick = (people, d, r) => people.filter(p => !p.hiddenRow && (!d || dist(p)
 const titleOf = (d, r) => [d && (d === 'District not set' ? d : d + ' District'), r || (d ? 'All ranks' : 'All staff')].filter(Boolean).join(' — ');
 const fileSafe = s => String(s || '').replace(/[^\w\- ]+/g, ' ').trim().replace(/\s+/g, '_').slice(0, 50).replace(/_+$/, '');
 
+/** Same order on screen as in the Word file: rank by rank (DSP, CI, SI, WSI, ASI…), belt number up. */
+function rankSorted(list) {
+  const byRank = {}; list.forEach(p => { (byRank[rankOf(p)] = byRank[rankOf(p)] || []).push(p); });
+  return [...TILE_ORDER, 'No rank'].filter(r => byRank[r]).map(r => [r, byRank[r].sort((a, b) => (parseInt(a.gno, 10) || 0) - (parseInt(b.gno, 10) || 0))]);
+}
+function rankRows(list, home) {
+  let no = 0;
+  return rankSorted(list).map(([r, l]) => no >= 600 ? '' : `<h4 class="mx-rk">${esc(r)} <span class="muted">(${l.length})</span></h4>` +
+    l.slice(0, Math.max(0, 600 - no)).map(p => `<div class="f-man"><span class="f-no">${++no}.</span><span class="grow">${esc(rollLine(p, home))}</span></div>`).join('')).join('');
+}
 /** List of one cell (district and/or rank) grouped by rank, numbered like the nominal rolls. */
 function listBlocks(list, home) {
   const out = [], byRank = {};
@@ -62,8 +72,8 @@ export function openList(list, t, { home = '', title = 'NOMINAL ROLL', sub = '',
   const sm = buildMatrix(list, home), many = sm.cols.length > 1 || sm.rows.length > 1;
   sheet(`<h2 class="h-md">${esc(t)} <span class="muted">(${list.length})</span></h2>
     ${many ? matrixHtml(sm).replace(/data-mx=/g, 'data-x=') : ''}
-    <div class="mx-list">${list.slice(0, 400).map((p, i) => `<div class="f-man"><span class="f-no">${i + 1}.</span><span class="grow">${esc(rollLine(p, home))}</span></div>`).join('')}
-    ${list.length > 400 ? `<p class="muted small center">${list.length - 400} more in the Word file</p>` : ''}</div>
+    <div class="mx-list">${rankRows(list, home)}
+    ${list.length > 600 ? `<p class="muted small center">${list.length - 600} more in the Word file</p>` : ''}</div>
     <div class="btn-row"><button class="btn outline grow" data-close>Close</button><button class="btn primary grow" data-word ${list.length ? '' : 'disabled'}>Download Word</button></div>`, el => {
     el.querySelector('[data-word]').onclick = () => download([{ h: title, size: 28, before: 0 }, ...(sub ? [{ h: sub, size: 22, before: 0 }] : []), { h: t.toUpperCase(), size: 24 },
       ...(many ? [tableBlock(sm)] : []), ...listBlocks(list, home)], `${fileSafe(t)}.docx`, false, sign);

@@ -19,7 +19,8 @@ export const takesMen = pt => pt.type !== 'existing' && pt.type !== 'na';
 export function fromDraft(dr) {
   return { sectors: (dr.sectors || []).map(s => ({
     code: s.code, name: s.name, title: s.title || '', overall: s.ic || '',
-    points: (s.points || []).map(p => ({ place: p.place, req: { ...(p.req || {}) }, type: p.type === 'existing' || p.type === 'na' ? p.type : 'named', pri: false, remarks: p.remarks || '' })) })) };
+    // a summary row ("Total Force required") is not a duty point
+    points: (s.points || []).filter(p => !/^total\s+(?:force|strength|no\.?|number|required)\b/i.test(p.place)).map(p => ({ place: p.place, req: { ...(p.req || {}) }, type: p.type === 'existing' || p.type === 'na' ? p.type : 'named', pri: false, remarks: p.remarks || '' })) })) };
 }
 
 /** Everything the screen needs, worked out once per redraw. */

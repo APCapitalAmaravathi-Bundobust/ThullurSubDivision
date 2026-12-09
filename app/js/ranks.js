@@ -25,7 +25,7 @@ export const STAFF_GROUPS = [
   { key: 'other', label: 'Others', ranks: [] },
 ];
 // Placed Duties tiles, in this order (only ranks present are shown).
-export const TILE_ORDER = ['Addl.SP', 'DSP', 'CI', 'WCI', 'RI', 'SI', 'WSI', 'RSI', 'ASI', 'WASI', 'HC', 'WHC', 'PC', 'WPC', 'AR', 'APSP', 'HG', 'WHG', 'Other'];
+export const TILE_ORDER = ['Addl.SP', 'DSP', 'CI', 'RI', 'WCI', 'SI', 'RSI', 'WSI', 'ASI', 'WASI', 'HC', 'WHC', 'PC', 'WPC', 'AR', 'APSP', 'HG', 'WHG', 'Other'];
 
 const OFFICER_RANKS = new Set(OFFICER_GROUPS.flatMap(g => g.ranks));
 const AR_RANKS = new Set(['ARSI', 'ARHC', 'ARPC']);
