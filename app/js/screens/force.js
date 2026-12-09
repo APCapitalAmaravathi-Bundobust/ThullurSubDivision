@@ -6,6 +6,7 @@ import { enrich, tree, usedGroups, tiles, rollLine } from '../forcedata.js';
 import { GROUP } from '../ranks.js';
 import { FORCE_COLS } from '../radioparse.js';
 import { buildMatrix, matrixHtml, bindMatrix, openList, saveWord, fileSafe } from '../matrix.js';
+import { onLongPress, popMenu, dust } from '../dust.js';
 
 /* Expected (Radio Messages) vs Received (nominal roll), by district / unit row of the messages. */
 const RCOL = { DSP: 'dsp', CI: 'ci', RI: 'ci', WCI: 'ci', SI: 'si', RSI: 'si', WSI: 'si', ASI: 'asi', WASI: 'asi', HC: 'asi', WHC: 'asi', PC: 'pc', WPC: 'wpc', ARSI: 'ar', ARHC: 'ar', ARPC: 'ar', HG: 'hg', WHG: 'hg', 'Addl.SP': 'addlsp' };
@@ -120,8 +121,8 @@ const screen = {
     const [r, plan] = await Promise.all([call('getRoll', { eventId: ctx.params.id }), call('getEvent', { eventId: ctx.params.id }).catch(() => ({ radios: [] }))]);
     ctx.radios = plan.radios || [];
     ctx.event = r.event;
-    const e = enrich(r.personnel, r.hidden, state.settings);
-    ctx.people = e.people; ctx.home = e.home;
+    ctx.raw = r.personnel; ctx.hiddenRaw = r.hidden;
+    rebuild(ctx);
     ctx.canEdit = can('event.create');
     ctx.tab = ctx.tab || 'officers'; ctx.f = ctx.f || { q: '', district: '', unit: '', tile: '', group: '', status: '' }; ctx.shown = PAGE;
   },
@@ -171,7 +172,11 @@ const screen = {
       openList(list, t, docOpts(ctx));
     });
     root.querySelectorAll('[data-absdoc]').forEach(b => b.onclick = () => absWord(ctx, b.dataset.absdoc));
-    root.querySelectorAll('[data-man]').forEach(el => el.onclick = () => editMan(ctx, el.dataset.man, redraw));
+    // long-press a man: small Edit / Remove menu (Admin & Super Admin)
+    root.querySelectorAll('[data-man]').forEach(el => onLongPress(el, (x, y) => popMenu(x, y, [
+      { label: '✏️ Edit', fn: () => editMan(ctx, el.dataset.man, redraw) },
+      { label: '🗑 Remove', cls: 't-red', fn: () => removeMan(ctx, el.dataset.man, el, redraw) },
+    ])));
     root.querySelectorAll('[data-f]').forEach(s => s.onchange = () => {
       ctx.f[s.dataset.f] = s.value; if (s.dataset.f === 'district') ctx.f.unit = ''; if (s.dataset.f === 'tile') ctx.f.group = '';
       ctx.shown = PAGE; redraw();
@@ -234,6 +239,24 @@ function absWord(ctx, kind) {
     `Abstract_${name}_${fileSafe(o.sub || 'BB')}.docx`, groups.length > 8, o.sign);
 }
 
+/* people for the screen from the raw rows (kept so edits show at once without reloading). */
+function rebuild(ctx) { const e = enrich(ctx.raw, ctx.hiddenRaw, state.settings); ctx.people = e.people; ctx.home = e.home; }
+function flash(id) { requestAnimationFrame(() => document.querySelector(`[data-man="${CSS.escape(id)}"]`)?.classList.add('flash')); }
+
+/** Remove: the row turns to dust at once; 5 s to Undo, then the server removes it (full row kept in Audit). */
+async function removeMan(ctx, id, rowEl, redraw) {
+  const i = ctx.raw.findIndex(x => x.id === id); if (i < 0) return;
+  const p = ctx.raw[i];
+  if (rowEl) await dust(rowEl);
+  ctx.raw.splice(i, 1); rebuild(ctx); redraw();
+  // own timer per removal, so a second Remove (and its toast) never cancels the first one
+  const send = setTimeout(() => call('deletePeople', { eventId: ctx.params.id, ids: [id] })
+    .catch(() => { ctx.raw.splice(Math.min(i, ctx.raw.length), 0, p); rebuild(ctx); redraw(); toast('Remove కాలేదు — మళ్లీ ప్రయత్నించండి', 'error'); }), 5000);
+  toast(`${p.rank || ''} ${p.name} removed`, 'ok', {
+    label: 'UNDO', fn: () => { clearTimeout(send); ctx.raw.splice(Math.min(i, ctx.raw.length), 0, p); rebuild(ctx); redraw(); flash(id); },
+  }, 5000);
+}
+
 /* Edit / Remove one saved man (Admin & Super Admin). Not the same as Withhold. */
 const RANK_LIST = ['Addl.SP', 'DSP', 'CI', 'WCI', 'RI', 'SI', 'WSI', 'RSI', 'ARSI', 'ASI', 'WASI', 'HC', 'WHC', 'ARHC', 'PC', 'WPC', 'ARPC', 'HG', 'WHG'];
 function editMan(ctx, id, redraw) {
@@ -243,7 +266,7 @@ function editMan(ctx, id, redraw) {
   sheet(`<h2 class="h-md">Edit staff</h2><p class="muted small">${esc(rollLine(p, ctx.home))}</p>
     ${p.badUnit ? `<p class="small t-amber">Unit "${esc(p.badUnit)}" తప్పు (paper heading) — సరైన Unit ఇవ్వండి.</p>` : ''}
     <datalist id="rk">${RANK_LIST.map(r => `<option value="${r}">`).join('')}</datalist><datalist id="un">${units.map(u => `<option value="${esc(u)}">`).join('')}</datalist>
-    <div class="form">${F.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(p[k] || '')}" ${k === 'rank' ? 'list="rk"' : k === 'unit' ? 'list="un"' : ''} ${k === 'cell' ? 'inputmode="numeric" maxlength="10"' : ''}></label>`).join('')}</div>
+    <div class="form edit-grid">${F.map(([k, l]) => `<label class="${k === 'name' || k === 'ps' ? 'wide' : ''}">${l}<input data-k="${k}" value="${esc(p[k] || '')}" ${k === 'rank' ? 'list="rk"' : k === 'unit' ? 'list="un"' : ''} ${k === 'cell' ? 'inputmode="numeric" maxlength="10"' : k === 'gno' ? 'inputmode="numeric"' : ''} enterkeyhint="next"></label>`).join('')}</div>
     <div class="btn-row"><button class="btn outline t-red" data-rm>Remove</button><button class="btn outline" data-close>${L.cancel}</button><button class="btn primary grow" data-ok>${L.save}</button></div>`, (el, close) => {
     el.querySelector('[data-ok]').onclick = async e => {
       const b = e.currentTarget, patch = {};
@@ -251,16 +274,12 @@ function editMan(ctx, id, redraw) {
       if (!Object.keys(patch).length) { close(); return; }
       if (patch.name === '') { toast('Name ఖాళీగా ఉండకూడదు', 'warn'); return; }
       if (patch.cell && !/^[6-9]\d{9}$/.test(patch.cell)) { toast('Mobile 10 అంకెలు ఉండాలి', 'warn'); return; }
-      b.disabled = true; b.textContent = 'Saving…';
-      try { await call('editPerson', { eventId: ctx.params.id, id, patch }); close(); toast('Saved'); await screen.load(ctx); redraw(); }
-      catch { b.disabled = false; b.textContent = L.save; }
+      // shown at once; the server saves in the background, and on failure the old values come back
+      const row = ctx.raw.find(x => x.id === id), before = { ...row };
+      Object.assign(row, patch); rebuild(ctx); close(); redraw(); flash(id); toast('Saved ✓');
+      call('editPerson', { eventId: ctx.params.id, id, patch }).catch(() => { Object.assign(row, before); rebuild(ctx); redraw(); toast('Save కాలేదు — మళ్లీ ప్రయత్నించండి', 'error'); });
     };
-    el.querySelector('[data-rm]').onclick = async e => {
-      if (!confirm(`Remove ${p.rank || ''} ${p.name} from this bandobust?`)) return;
-      const b = e.currentTarget; b.disabled = true;
-      try { await call('deletePeople', { eventId: ctx.params.id, ids: [id] }); close(); toast('Removed'); await screen.load(ctx); redraw(); }
-      catch { b.disabled = false; }
-    };
+    el.querySelector('[data-rm]').onclick = () => { close(); const row = document.querySelector(`[data-man="${CSS.escape(id)}"]`); removeMan(ctx, id, row, redraw); };
   });
 }
 

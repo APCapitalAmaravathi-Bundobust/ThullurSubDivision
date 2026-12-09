@@ -264,3 +264,11 @@ mark{background:#FFF0B8;border-radius:4px;padding:0 4px}
 .sheet .mx{max-height:40vh;overflow:auto}
 .f-man.tap{cursor:pointer}.f-man.tap:active{background:#eef2fb}.f-man.tap::after{content:"✎";color:#9aa3b5;font-size:12px;align-self:center}
 .grid1{display:grid;gap:10px}
+.f-man.tap::after{content:none}.f-man.tap{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background .2s,transform .2s}.f-man.pressing{background:#eef2fb;transform:scale(.985)}
+.f-man.flash{animation:fflash 1.2s ease}@keyframes fflash{0%{background:#d9f2e3}100%{background:#fff}}
+.pop-menu{position:fixed;z-index:80;display:flex;gap:6px;background:#fff;border-radius:12px;padding:6px;box-shadow:0 8px 28px rgba(16,32,64,.25);animation:popin .14s ease-out}
+.pop-menu button{border:1px solid var(--line,#dde3ee);background:#f7f9fc;border-radius:9px;padding:8px 12px;font:600 13px inherit;font-family:inherit;color:var(--navy)}
+.pop-menu button.t-red{color:#A93226}@keyframes popin{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+.toast-act{margin-left:14px;background:transparent;border:0;color:#F2C94C;font-weight:700;font-size:14px;font-family:inherit}
+.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}.edit-grid label.wide{grid-column:1/-1}
+.edit-grid label{min-width:0}.edit-grid input{width:100%;min-width:0;box-sizing:border-box}

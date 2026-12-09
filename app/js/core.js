@@ -73,11 +73,15 @@ function handle(e) {
 
 /* ---- toast ---- */
 let toastTimer;
-export function toast(msg, kind = 'ok') {
+export function toast(msg, kind = 'ok', action = null, ms = 3200) {
   let t = document.getElementById('toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.className = 'toast ' + kind; t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 3200);
+  if (action) { // e.g. Undo
+    const b = document.createElement('button'); b.className = 'toast-act'; b.textContent = action.label;
+    b.onclick = () => { t.hidden = true; clearTimeout(toastTimer); action.fn(); }; t.appendChild(b);
+  }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; action?.timeout?.(); }, ms);
 }
 
 /* ---- bottom sheet ---- */
