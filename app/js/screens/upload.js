@@ -31,7 +31,7 @@ const screen = {
   render(ctx) {
     const d = getDraft(ctx.params.id), c = counts(d), saved = (state.rolls[ctx.params.id] || []).length;
     return `${topBar({ title: 'Nominal Roll Upload', sub: ctx.event?.name, back: '#/' })}
-    <main class="page list">
+    <main class="page list with-nav">
       ${FEATURES.ocr ? `<div class="grid3">
         <button type="button" class="tile dark" data-camera>${icon('camera', 22, 'var(--navy)')}<span>Camera</span></button>
         <input type="file" accept="image/*" capture="environment" hidden data-pick data-camera-fallback>
@@ -53,7 +53,8 @@ const screen = {
       <h2 class="sec-h">Uploaded files</h2>
       <div id="files">${d.files.length ? d.files.map(fileCard).join('') : '<p class="muted center small">No files yet</p>'}</div>
     </main>
-    <div class="foot-bar"><a class="btn gold big ${c.all ? '' : 'disabled'}" href="#/event/${ctx.params.id}/verify" ${c.all ? '' : 'aria-disabled="true"'}>${L.verify} (${c.all}) ${icon('arrow', 18)}</a></div>`;
+    <div class="foot-bar above-nav"><a class="btn gold big ${c.all ? '' : 'disabled'}" href="#/event/${ctx.params.id}/verify" ${c.all ? '' : 'aria-disabled="true"'}>${L.verify} (${c.all}) ${icon('arrow', 18)}</a></div>
+    ${bottomNav('roll', ctx.params.id)}`;
   },
   mount(root, ctx) {
     const id = ctx.params.id, d = getDraft(id);

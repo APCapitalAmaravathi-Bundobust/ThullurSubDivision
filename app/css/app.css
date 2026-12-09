@@ -272,3 +272,4 @@ mark{background:#FFF0B8;border-radius:4px;padding:0 4px}
 .toast-act{margin-left:14px;background:transparent;border:0;color:#F2C94C;font-weight:700;font-size:14px;font-family:inherit}
 .edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}.edit-grid label.wide{grid-column:1/-1}
 .edit-grid label{min-width:0}.edit-grid input{width:100%;min-width:0;box-sizing:border-box}
+.page.with-nav{padding-bottom:170px}
