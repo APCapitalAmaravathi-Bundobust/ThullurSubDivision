@@ -15,6 +15,13 @@ header .ttl{flex:1;min-width:0}
 .search input{width:100%;font-size:16px;padding:11px 12px;border:1.5px solid #c9d3e3;border-radius:9px;outline:none}
 .search input:focus{border-color:var(--navy)}
 .row2{display:flex;gap:8px;margin-top:8px}.row2 select{flex:1;min-width:0;font-size:14px;padding:9px 8px;border:1.5px solid #c9d3e3;border-radius:9px;background:#fff}
+.hint{font-size:13.5px;color:#2c3a52;margin:0 2px 8px;line-height:1.45}.hint span{font-size:12px;color:var(--grey)}
+.btns{display:flex;gap:8px;margin-top:8px}.sbtn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;background:#1557c0;color:#fff;border:0;border-radius:10px;font-size:17px;font-weight:800;padding:12px;letter-spacing:.5px}.sbtn svg{width:20px;height:20px}
+.cbtn{background:#fff;color:var(--navy);border:1.5px solid #c9d3e3;border-radius:10px;font-weight:700;padding:0 16px;font-size:14px}
+details{margin-top:9px}summary{font-size:13px;color:#1557c0;font-weight:600;cursor:pointer}
+.msg{border-radius:10px;padding:12px;font-size:14px;line-height:1.5;margin-top:4px}.err{background:#fdeaea;color:#b3261e;border:1px solid #f3b9b5}.ok{background:#e8f5ec;color:#1b6b34;border:1px solid #b9e2c6}
+.nsb{display:block;width:calc(100% - 24px);margin:4px 12px 16px;background:#1557c0;color:#fff;border:0;border-radius:10px;padding:11px;font-size:15px;font-weight:700}
+#meta{scroll-margin-top:84px}
 .meta{font-size:12px;color:var(--grey);margin:9px 3px}
 .item{background:#fff;border-radius:11px;margin-bottom:8px;display:flex;align-items:stretch;box-shadow:0 1px 3px rgba(0,0,0,.07);overflow:hidden}
 .item .main{flex:1;padding:9px 11px;cursor:pointer;min-width:0}
@@ -51,8 +58,10 @@ h4{margin:12px 0 6px;font-size:13px;color:var(--navy);text-transform:uppercase;l
 <a class="dl" href="scheme.pdf" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>SCHEME</a>
 </header>
 <div class="wrap">
-<div class="search"><input id="q" type="search" placeholder="Phone Number / G.No / Name / PS-Unit" autocomplete="off">
-<div class="row2"><select id="ps"><option value="">All Police Stations / Units</option></select><select id="sc"><option value="">All Sectors / Routes</option></select></div></div>
+<form class="search" id="f" autocomplete="off"><div class="hint">మీ ఫోన్ నంబర్ / G.No / పేరు టైప్ చేసి <b>SEARCH</b> నొక్కండి<br><span>Type your Phone Number / G.No / Name and press SEARCH</span></div>
+<input id="q" type="search" enterkeyhint="search" placeholder="Phone No / G.No / Name / PS">
+<div class="btns"><button type="submit" class="sbtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>SEARCH</button><button type="button" class="cbtn" id="clr">CLEAR</button></div>
+<details id="mf"><summary>More filters (PS / Sector)</summary><div class="row2"><select id="ps"><option value="">All Police Stations / Units</option></select><select id="sc"><option value="">All Sectors / Routes</option></select></div></details></form>
 <div class="meta" id="meta"></div><div id="list"></div><button class="more" id="more" style="display:none">Show more</button>
 </div>
 <div id="card"><div class="box" id="cbox"></div></div>
@@ -77,14 +86,23 @@ function badge(p){let b='';if(p.secs.includes('Reserve Party'))b+='<span class="
 function rowHtml(p){return `<div class="item"><div class="main" data-i="${p.i}"><div class="nm"><span class="rk">${esc(p.r)}${p.g?' '+esc(p.g):''}</span>${esc(p.n)}${badge(p)}</div><div class="sub">${esc(p.u)}${p.ph?' · '+esc(p.ph):''}</div><div class="ctx">${esc(PT[p.d[0]].s)} · ${esc(ctxLine(p))}</div></div>${p.ph?`<a class="call" href="tel:${p.ph}">${phIcon}CALL</a>`:''}</div>`}
 function run(){const v=q.value.trim().toLowerCase(),u=ps.value,s=sc.value;
  const digits=v.replace(/[^0-9]/g,''),letters=v.replace(/[^a-z .]/g,'').trim();
+ list.innerHTML='';meta.textContent='';more.style.display='none';
+ if(!u&&!s&&(digits.length+letters.replace(/[ .]/g,'').length)<3){list.innerHTML='<div class="msg err">కనీసం 3 అంకెలు / అక్షరాలు టైప్ చేయండి.<br>Please type at least 3 digits or letters.</div>';return}
  res=P.filter(p=>{if(u&&p.u!==u)return false;if(s&&!p.secs.includes(s))return false;
   if(digits&&!p.dig.includes(digits))return false;
   if(letters){for(const w of letters.split(/\s+/)) if(w&&!p.key.includes(w))return false}
   return true});
  res.sort((a,b)=>a.ro-b.ro||String(a.g).localeCompare(String(b.g),undefined,{numeric:true}));
- shown=0;list.innerHTML='';meta.textContent=res.length+' of '+P.length+' personnel';page()}
-function page(){const n=Math.min(res.length,shown+60);let h='';for(let k=shown;k<n;k++)h+=rowHtml(res[k]);list.insertAdjacentHTML('beforeend',h);shown=n;more.style.display=shown<res.length?'block':'none';if(!res.length)list.innerHTML='<div class="empty">No match found</div>'}
-more.onclick=page;q.oninput=run;ps.onchange=run;sc.onchange=run;
+ shown=0;
+ if(!res.length){list.innerHTML='<div class="msg err">ఈ వివరాలతో ఎవరూ లేరు – నంబర్ / పేరు సరిచూసి మళ్ళీ ప్రయత్నించండి.<br>No match found – please check and try again.</div>';return}
+ if(res.length===1){openCard(res[0].i);}
+ meta.innerHTML='<div class="msg ok"><b>'+res.length+'</b> మంది దొరికారు · '+res.length+' found — పేరు మీద నొక్కండి / tap a name</div>';page();
+ meta.scrollIntoView({behavior:'smooth',block:'start'})}
+function page(){const n=Math.min(res.length,shown+60);let h='';for(let k=shown;k<n;k++)h+=rowHtml(res[k]);list.insertAdjacentHTML('beforeend',h);shown=n;more.style.display=shown<res.length?'block':'none'}
+more.onclick=page;
+document.getElementById('f').onsubmit=e=>{e.preventDefault();q.blur();run()};
+document.getElementById('clr').onclick=()=>{q.value='';ps.value='';sc.value='';list.innerHTML='';meta.textContent='';more.style.display='none';window.scrollTo(0,0);q.focus()};
+function newSearch(){history.back();setTimeout(()=>{document.getElementById('clr').click()},60)}
 list.onclick=e=>{const m=e.target.closest('.main');if(m)openCard(+m.dataset.i)};
 const card=document.getElementById('card'),cbox=document.getElementById('cbox');
 function openCard(i){const p=P[i];let h=`<div class="ch"><div class="n"><b>${esc(p.r)}${p.g?' '+esc(p.g):''} ${esc(p.n)}</b>${badge(p)}<div>${esc(p.u)}</div><div>${p.ph?'Cell: '+esc(p.ph):''}</div></div>${p.ph?`<a class="call" href="tel:${p.ph}">${phIcon}CALL</a>`:''}<button class="close" onclick="history.back()">✕</button></div><div class="sec">`;
@@ -93,9 +111,8 @@ function openCard(i){const p=P[i];let h=`<div class="ch"><div class="n"><b>${esc
  const co=t.m.filter(j=>j!==i).map(j=>P[j]);
  if(co.length){h+=`<h4>Staff at this point (${co.length})</h4>`;co.forEach(c=>{h+=`<div class="co"><div class="t"><b>${esc(c.r)}${c.g?' '+esc(c.g):''} ${esc(c.n)}</b><br><span>${esc(c.u)}${c.ph?' · '+esc(c.ph):''}</span></div>${c.ph?`<a href="tel:${c.ph}">CALL</a>`:''}</div>`})}
  h+='</div>'});
- cbox.innerHTML=h+'</div>';card.style.display='block';card.scrollTop=0;history.pushState({c:1},'')}
+ cbox.innerHTML=h+'</div><button class="nsb" onclick="newSearch()">← కొత్త Search / New Search</button>';card.style.display='block';card.scrollTop=0;history.pushState({c:1},'')}
 function closeCard(){card.style.display='none'}
 card.onclick=e=>{if(e.target===card)history.back()};window.onpopstate=()=>closeCard();
 document.querySelector('.close')&&0;
-run();
 </script></body></html>
